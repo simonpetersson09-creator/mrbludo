@@ -2,7 +2,6 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, ChartLine, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import AdminAdDiagnostics from "@/components/AdminAdDiagnostics";
 import AdminLineChart from "./AdminLineChart";
 import { adminRecordIndexes, adminReturningShare, adminValueIncomplete, buildRibbon, type AdminColumnKey, type AdminDayRow as DayRow, type StarPoint } from "@/lib/online/admin-records";
 import type { adminOverview } from "@/lib/online/online.functions";
@@ -116,7 +115,6 @@ export default function AdminAnalytics({ data, loading, onRefresh }: { data: Awa
         <Button asChild variant="outline" size="sm"><Link to="/online"><ArrowLeft />Tillbaka</Link></Button>
         </div>
       </div>
-      <AdminAdDiagnostics />
       <p className="my-3 text-sm text-muted-foreground">Mätningen är nollställd. Saknat underlag visas som —.</p>
       {diagram ? <AdminLineChart rows={rows} /> : <>
       <div ref={wrapRef} className="relative overflow-x-auto rounded-lg border border-border">
