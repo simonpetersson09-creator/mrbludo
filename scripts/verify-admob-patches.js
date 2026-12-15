@@ -3,8 +3,12 @@
  * registration is missing. The iOS pod compiles straight from node_modules, so
  * these files are exactly what Xcode builds.
  */
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { count, scopeText } from './admob-patch-lib.js';
 
 const root = resolve('node_modules/@capacitor-community/admob');
 const platform = process.argv[2] || 'ios';
@@ -103,6 +107,164 @@ const checks = {
   ],
 };
 
+const droid = 'android/src/main/java/com/getcapacitor/community/admob/';
+/**
+ * Placement rules: [file, method signature (null = whole file), [[text, exact count, label]]].
+ * A patch that lands in the wrong method, or is applied twice, fails here even
+ * though the text itself is present somewhere in the file.
+ */
+const placements = {
+  ios: [
+    [ios + 'AdMobPlugin.swift', null, [
+      ...['noteAppOpenDiagnostic', 'getStoredConsentChoices', 'getConsentEligibility', 'discardPrivacyCaches'].flatMap(name => [
+        [`CAPPluginMethod(name: "${name}", returnType: CAPPluginReturnPromise)`, 1, `en registrering av ${name}`],
+        [`@objc func ${name}(_ call: CAPPluginCall)`, 1, `en implementation av ${name}`],
+      ]),
+      ['            self.consentExecutor.plugin = self\n', 3, 'en samtyckesbindning per ingång'],
+      ['CAPPluginMethod(name: "discardPrivacyCaches", returnType: CAPPluginReturnPromise),\n        CAPPluginMethod(name: "getStoredConsentChoices", returnType: CAPPluginReturnPromise),\n        CAPPluginMethod(name: "getConsentEligibility", returnType: CAPPluginReturnPromise),\n        CAPPluginMethod(name: "requestConsentInfo"', 1, 'stabil registreringsordning'],
+    ]],
+    [ios + 'AdMobPlugin.swift', '    @objc func loadAppOpen(', [
+      ['diagnostic: { [weak self] stage, details in', 1, 'App Open-diagnostik i laddningen'],
+      ['call.getString("diagnosticAttemptId")', 1, 'försöks-ID i laddningen'],
+    ]],
+    [ios + 'AdMobPlugin.swift', '    @objc func showAppOpen(', [['diagnostic', 0, 'ingen laddningsdiagnostik i visningen']]],
+    [ios + 'AdMobPlugin.swift', '    @objc func requestConsentInfo(', [
+      ['self.consentExecutor.plugin = self', 1, 'samtyckesbindning i requestConsentInfo'],
+      ['self.recordAppOpenDiagnostic("consent_before")', 1, 'diagnostik före samtyckesfrågan'],
+    ]],
+    [ios + 'AdMobPlugin.swift', '    @objc func showConsentForm(', [['self.consentExecutor.plugin = self', 1, 'samtyckesbindning i showConsentForm']]],
+    [ios + 'AdMobPlugin.swift', '    @objc func showPrivacyOptionsForm(', [['self.consentExecutor.plugin = self', 1, 'samtyckesbindning i showPrivacyOptionsForm']]],
+    [ios + 'AdMobPlugin.swift', '    private func tryPendingTrackingAuthorization() {', [
+      ['ATTrackingManager.trackingAuthorizationStatus == .notDetermined', 1, 'ATT endast vid obesvarad status'],
+      ['UIApplication.shared.applicationState != .active', 1, 'ATT endast i aktiv app'],
+      ['consentExecutor.consentUIBusy', 1, 'ATT väntar på UMP-ruta'],
+      ['ATTrackingManager.requestTrackingAuthorization {', 1, 'en enda ATT-förfrågan'],
+    ]],
+    [ios + 'AdMobPlugin.swift', '    @objc func discardPrivacyCaches(', [['.discardPrivacyCache()', 4, 'cacherensning för alla fyra annonstyper']]],
+    [ios + 'Consent/ConsentExecutor.swift', '    func requestConsentInfo(', [
+      ['DispatchQueue.main.async {', 1, 'UMP-svar på huvudtråd'],
+      ['self.plugin?.recordAppOpenDiagnostic(error == nil', 1, 'UMP-svarsdiagnostik'],
+    ]],
+    ...['showPrivacyOptionsForm', 'showConsentForm'].map(method => [ios + 'Consent/ConsentExecutor.swift', `    func ${method}(_ call: CAPPluginCall) {`, [
+      ['guard !consentUIBusy else', 1, `UMP-spärr i ${method}`],
+      ['consentUIBusy = true', 1, `UMP-rutans start i ${method}`],
+      ['defer { self.consentUIBusy = false }', 1, `UMP-rutans avslut i ${method}`],
+    ]]),
+    [ios + 'AppOpen/AppOpenAdPlugin.swift', '    @objc func loadAppOpen(', [
+      ['diagnostic: @escaping (String, [String: Any]) -> Void', 1, 'diagnostikparameter i laddningen'],
+      ['let generation = Thread.isMainThread', 1, 'generation före schemalagd laddning'],
+      ['guard generation == self.privacyGeneration', 3, 'generationskontroll i start, lyckat och misslyckat svar'],
+      ['loadAd(diagnostic: diagnostic, onLoaded:', 1, 'diagnostik vidare till hanteraren'],
+      ['call.reject(message, nil, nil, details)', 1, 'strukturerat laddningsfel'],
+    ]],
+    [ios + 'AppOpen/AppOpenAdPlugin.swift', '    @objc func showAppOpen(', [
+      ['generation', 0, 'ingen generationskontroll i visningen'], ['diagnostic', 0, 'ingen laddningsdiagnostik i visningen'],
+    ]],
+    [ios + 'AppOpen/AppOpenAdManager.swift', '    public func loadAd(', [
+      ['guard !self.privacyInvalidated else { invalidated(); return }', 3, 'generationsgräns före laddning, lyckat och misslyckat svar'],
+      ['diagnostic("load_requested")', 1, 'en laddningsförfrågan'],
+      ['"load_no_fill"', 1, 'no-fill-klassificering'],
+      ['self.loadedAt = Date()', 1, 'laddningstid vid lyckat svar'],
+      ['discardExpiredAd()', 1, 'utgång före återbruk'],
+    ]],
+    [ios + 'AppOpen/AppOpenAdManager.swift', '    public func showAdIfAvailable(', [
+      ['discardExpiredAd()', 1, 'utgång före visning'], ['noteCachedAd("presentation_requested")', 1, 'visningsförfrågan'],
+    ]],
+    [ios + 'AppOpen/AppOpenAdManager.swift', '    public func isAdLoaded(', [['discardExpiredAd()', 1, 'utgång före statusläsning']]],
+    [ios + 'AppOpen/AppOpenAdManager.swift', '    public func adDidDismissFullScreenContent(', [
+      ['reason: "consumed"', 1, 'förbrukad annons vid stängning'], ['loadedAt = nil', 1, 'nollställd laddningstid vid stängning'],
+    ]],
+    [ios + 'AppOpen/AppOpenAdManager.swift', '    public func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError', [
+      ['reason: "presentation_failed"', 1, 'misslyckad visning'], ['reason: "consumed"', 0, 'inte förbrukad vid misslyckad visning'],
+      ['loadedAt = nil', 1, 'nollställd laddningstid vid misslyckad visning'],
+    ]],
+    [ios + 'Banner/BannerExecutor.swift', null, [['reportLoadFailure(error, kind: "banner")', 1, 'en bannerfelkoppling']]],
+    [ios + 'Banner/BannerExecutor.swift', '                    didFailToReceiveAdWithError error: Error) {', [
+      ['guard bannerView === self.bannerView else { return }\n        reportLoadFailure(error, kind: "banner")', 1, 'bannerfel i felhanteraren efter ägarkontrollen'],
+    ]],
+    [ios + 'Interstitial/AdInterstitialExecutor.swift', null, [['self.reportLoadFailure(error, kind: "interstitial")', 1, 'en interstitialfelkoppling']]],
+    [ios + 'Interstitial/AdInterstitialExecutor.swift', '    func prepareInterstitial(', [
+      ['if let error = error {\n                    self.reportLoadFailure(error, kind: "interstitial")', 1, 'interstitialfel i laddningssvaret'],
+    ]],
+  ],
+  android: [
+    [droid + 'banner/BannerExecutor.java', null, [['reportLoadFailure(adError);', 1, 'en bannerfelkoppling']]],
+    [droid + 'banner/BannerExecutor.java', 'public void onAdFailedToLoad(@NonNull LoadAdError adError) {', [
+      ['reportLoadFailure(adError);', 1, 'bannerfel i onAdFailedToLoad (adError finns bara där)'],
+    ]],
+    [droid + 'banner/BannerExecutor.java', '    public void removeBanner(', [['reportLoadFailure', 0, 'ingen felkoppling i removeBanner']]],
+    [droid + 'interstitial/AdInterstitialExecutor.java', null, [['reportLoadFailure(error);', 1, 'en interstitialfelkoppling']]],
+    [droid + 'interstitial/AdInterstitialExecutor.java', 'public void onAdFailedToLoad(com.google.android.gms.ads.LoadAdError error) {', [
+      ['reportLoadFailure(error);\n                            delegate.onAdFailedToLoad(error);', 1, 'interstitialfel i onAdFailedToLoad'],
+    ]],
+    [droid + 'appopen/AppOpenAdPlugin.kt', '    fun loadAppOpen(', [
+      ['val generation = privacyGeneration', 1, 'generation före schemalagd laddning'],
+      ['if (generation != privacyGeneration)', 3, 'generationskontroll i start, lyckat och misslyckat svar'],
+    ]],
+    [droid + 'appopen/AppOpenAdPlugin.kt', '    fun showAppOpen(', [['generation', 0, 'ingen generationskontroll i visningen']]],
+    [droid + 'interstitial/InterstitialAdCallbackAndListeners.kt', '    fun getInterstitialAdLoadCallback(', [
+      ['val generation = AdInterstitialExecutor.privacyGeneration', 1, 'generation i laddningssvaret'],
+      ['if (generation != AdInterstitialExecutor.privacyGeneration)', 2, 'generationskontroll i lyckat och misslyckat svar'],
+    ]],
+    [droid + 'rewarded/RewardedAdCallbackAndListeners.kt', '    fun getRewardedAdLoadCallback(', [
+      ['val generation = AdRewardExecutor.privacyGeneration', 1, 'generation i laddningssvaret'],
+      ['if (generation != AdRewardExecutor.privacyGeneration)', 2, 'generationskontroll i lyckat och misslyckat svar'],
+    ]],
+    [droid + 'AdMob.java', null, ['getStoredConsentChoices', 'getConsentEligibility', 'discardPrivacyCaches'].map(name => [`public void ${name}(final PluginCall call)`, 1, `en implementation av ${name}`])],
+  ],
+};
+
+async function verifyPlacements(target, read, missing) {
+  const sources = new Map();
+  for (const [path, signature, rules] of placements[target]) {
+    const name = path.split('/').pop();
+    let source = sources.get(path);
+    try { if (source === undefined) sources.set(path, source = await read(path)); } catch { missing.push(`${path}: filen saknas`); continue; }
+    let text;
+    try { text = signature ? scopeText(source, signature, name) : source; } catch (error) { missing.push(`${name}: ${error.message}`); continue; }
+    for (const [needle, expected, label] of rules) {
+      const found = count(text, needle);
+      if (found !== expected) missing.push(`${name}${signature ? ` → ${signature.trim()}` : ''}: ${label} (${found} i stället för ${expected})`);
+    }
+  }
+  // A marker twice in one file means a patch was applied twice.
+  for (const [path, source] of sources) {
+    const seen = new Map();
+    for (const marker of source.match(/\b(?:MRB|LOVABLE)_[A-Z0-9_]+\b/g) || []) seen.set(marker, (seen.get(marker) || 0) + 1);
+    for (const [marker, times] of seen) if (times > 1) missing.push(`${path.split('/').pop()}: ${marker} förekommer ${times} gånger (patchen har lagts på dubbelt)`);
+  }
+}
+
+/**
+ * Re-runs the whole patch chain on a copy of the installed plugin. A correctly
+ * patched installation is a fixed point: no file may change. Returns the files
+ * that did (patches not idempotent, or installed sources not fully patched).
+ */
+export async function unstableFiles() {
+  const tmp = await mkdtemp(join(tmpdir(), 'mrb-admob-'));
+  try {
+    const copy = join(tmp, 'node_modules/@capacitor-community/admob');
+    for (const part of ['ios/Sources', 'android/src', 'package.json']) await cp(resolve(root, part), join(copy, part), { recursive: true });
+    const hashes = async () => {
+      const out = new Map();
+      for (const entry of await readdir(copy, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const file = join(entry.parentPath, entry.name);
+        out.set(file.slice(copy.length + 1), createHash('sha256').update(await readFile(file)).digest('hex'));
+      }
+      return out;
+    };
+    const before = await hashes();
+    const pkg = JSON.parse(await readFile(resolve('package.json'), 'utf8'));
+    for (const step of pkg.scripts.postinstall.split('&&').map(part => part.trim().split(/\s+/))) {
+      if (step[0] !== 'node' || !/^scripts\/patch-admob-[\w-]+\.js$/.test(step[1])) throw new Error(`Okänt patchsteg: ${step.join(' ')}`);
+      execFileSync(process.execPath, [resolve(step[1]), ...step.slice(2)], { cwd: tmp, stdio: 'pipe' });
+    }
+    const after = await hashes();
+    return [...after].filter(([file, hash]) => before.get(file) !== hash).map(([file]) => file);
+  } finally { await rm(tmp, { recursive: true, force: true }); }
+}
+
 export async function verify(target, read = path => readFile(resolve(root, path), 'utf8')) {
   const missing = [];
   for (const [path, needles] of checks[target]) {
@@ -136,6 +298,7 @@ export async function verify(target, read = path => readFile(resolve(root, path)
       missing.push('Rewarded: Java-executor eller Kotlin-händelse-API saknas');
     }
   }
+  await verifyPlacements(target, read, missing);
   return missing;
 }
 
@@ -147,5 +310,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.error(`\nKör "npm run cap:sync:${platform}" igen (inte "npx cap sync") och kontrollera felen ovan.\n`);
     process.exit(1);
   }
-  console.log(`✔ AdMob-patchar och metodregistreringar verifierade (${platform}).`);
+  let unstable;
+  try { unstable = await unstableFiles(); } catch (error) { unstable = [`patchkedjan kunde inte köras om: ${error.message.split('\n')[0]}`]; }
+  if (unstable.length) {
+    console.error('\n✖ AdMob-patcharna är inte stabila: en ny körning ändrar redan patchade filer. Bygg INTE appen.\n');
+    for (const file of unstable) console.error(`  - ${file}`);
+    process.exit(1);
+  }
+  console.log(`✔ AdMob-patchar, placeringar och upprepad patchning verifierade (${platform}).`);
 }

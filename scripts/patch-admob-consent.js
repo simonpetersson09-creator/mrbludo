@@ -1,6 +1,7 @@
 /** Read UMP's existing choices without changing consent or requesting ads. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { count } from './admob-patch-lib.js';
 const root = resolve('node_modules/@capacitor-community/admob');
 const platform = process.argv[2];
 const marker = 'MRB_READ_CONSENT';
@@ -60,10 +61,16 @@ if (!platform || platform === 'ios') {
       // (also privacy options), on the same main queue as the executor call.
       for (const action of ['requestConsentInfo', 'showConsentForm', 'showPrivacyOptionsForm']) {
         const callAnchor = `            self.consentExecutor.${action}(`;
-        const binding = `            self.consentExecutor.plugin = self\n${callAnchor}`;
-        if (!source.includes(binding)) {
-          if (!source.includes(callAnchor)) throw new Error(`Consent presenter anchor missing: ${action}`);
-          source = source.replace(callAnchor, binding);
+        const bind = '            self.consentExecutor.plugin = self\n';
+        // The diagnostics patch later puts this line between the binding and
+        // the call. It must still count as bound, or every later run would
+        // bind once more and the file would differ from the first run.
+        const between = '            self.recordAppOpenDiagnostic("consent_before")\n';
+        // Repair an installation an older version of this script bound twice.
+        source = source.replace(bind + between + bind + callAnchor, bind + between + callAnchor);
+        if (count(source, callAnchor) !== 1) throw new Error(`Consent presenter anchor missing or ambiguous: ${action}`);
+        if (!source.includes(bind + callAnchor) && !source.includes(bind + between + callAnchor)) {
+          source = source.replace(callAnchor, bind + callAnchor);
         }
       }
       return source;

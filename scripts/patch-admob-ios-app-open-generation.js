@@ -1,6 +1,7 @@
 /** App Open only: detached loads finish, but can never repopulate a privacy-invalidated manager. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { replaceWithin } from './admob-patch-lib.js';
 const root = resolve('node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin/AppOpen');
 const marker = 'MRB_APP_OPEN_LOAD_GENERATION';
 async function patch(file, edit, required) {
@@ -14,8 +15,9 @@ async function patch(file, edit, required) {
     if (!source.includes(anchor)) throw new Error(`App Open generation anchor missing: ${file}: ${anchor}`);
     source = source.replace(anchor, value);
   };
+  const within = (signature, anchor, value, expected) => { source = replaceWithin(source, signature, anchor, value, file, expected); };
   if (!source.includes(marker)) {
-    edit(replace);
+    edit(replace, within);
     source = `// ${marker}\n` + source;
   }
   for (const needle of required) {
@@ -23,7 +25,7 @@ async function patch(file, edit, required) {
   }
   if (source !== before) await writeFile(path, source);
 }
-await patch('AppOpenAdManager.swift', replace => {
+await patch('AppOpenAdManager.swift', (replace, within) => {
   replace('    private var isLoadingAd = false', `    // A manager belongs to exactly one privacy generation and is never revived.
     private var privacyInvalidated = false
     private var isLoadingAd = false`);
@@ -43,9 +45,10 @@ await patch('AppOpenAdManager.swift', replace => {
                 diagnostic("load_requested")`);
   // Both SDK outcomes are checked BEFORE changing cache/lock or reporting success/no-fill.
   const outcome = '                await MainActor.run {\n                    self.isLoadingAd = false';
-  for (let i = 0; i < 2; i++) replace(outcome, `                await MainActor.run {
+  // Exactly the success and the failure branch of loadAd, never fewer or more.
+  within('    public func loadAd(', outcome, `                await MainActor.run {
                     guard !self.privacyInvalidated else { invalidated(); return }
-                    self.isLoadingAd = false`);
+                    self.isLoadingAd = false`, 2);
   replace('    func notePrivacyDiscard() { noteCachedAd("cache_discarded", reason: "privacy_change") }', `    func notePrivacyDiscard() {
         dispatchPrecondition(condition: .onQueue(.main))
         privacyInvalidated = true

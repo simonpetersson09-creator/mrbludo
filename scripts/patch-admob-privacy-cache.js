@@ -1,6 +1,7 @@
 /** Cache-only privacy boundary. Never resets UMP or interrupts presented ads. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { replaceWithin } from './admob-patch-lib.js';
 
 const root = resolve('node_modules/@capacitor-community/admob');
 const platform = process.argv[2];
@@ -19,7 +20,9 @@ async function patch(path, transform, required) {
       if (!source.includes(anchor)) throw new Error(`Privacy cache anchor missing in ${path}: ${anchor}`);
       source = source.replace(anchor, value);
     };
-    transform(replace);
+    // Edits confined to one method, where the anchor also exists elsewhere.
+    const within = (signature, anchor, value) => { source = replaceWithin(source, signature, anchor, value, path); };
+    transform(replace, within, () => source);
   }
   for (const value of required) {
     if (!source.includes(value)) throw new Error(`Privacy cache verification failed in ${path}: ${value}`);
@@ -66,7 +69,7 @@ if (!platform || platform === 'ios') {
     ]) replace(signature, signature + '\n        guard bannerView === self.bannerView else { return }');
     replace('                    didFailToReceiveAdWithError error: Error) {', '                    didFailToReceiveAdWithError error: Error) {\n        // MRB_PRIVACY_BANNER_ERROR\n        guard bannerView === self.bannerView else { return }');
   }, [mark, 'bannerView?.delegate = nil', 'guard bannerView === self.bannerView']);
-  await patch(base + 'AppOpen/AppOpenAdPlugin.swift', replace => {
+  await patch(base + 'AppOpen/AppOpenAdPlugin.swift', (replace, within) => {
     replace('    private var preparedManagers:', `    // ${mark}
     private var privacyGeneration = 0
     func discardPrivacyCache() {
@@ -75,14 +78,20 @@ if (!platform || platform === 'ios') {
         lastPreparedAdId = nil
     }
     private var preparedManagers:`);
-    replace('        DispatchQueue.main.async {', '        let generation = self.privacyGeneration\n        DispatchQueue.main.async {\n            guard generation == self.privacyGeneration else { call.reject("Ad invalidated by privacy change"); return }');
+    // showAppOpen has the same dispatch; only the load is generation-checked.
+    within('    @objc func loadAppOpen(', '        DispatchQueue.main.async {', '        let generation = self.privacyGeneration\n        DispatchQueue.main.async {\n            guard generation == self.privacyGeneration else { call.reject("Ad invalidated by privacy change"); return }');
     replace('            self.preparedManagers[adUnitId]?.loadAd(onLoaded: {', `            self.preparedManagers[adUnitId]?.loadAd(onLoaded: {
                 guard generation == self.privacyGeneration else { call.reject("Ad invalidated by privacy change"); return }`);
     replace('            }, onFailed: { error in', '            }, onFailed: { error in\n                guard generation == self.privacyGeneration else { call.reject("Ad invalidated by privacy change"); return }');
   }, [mark, 'preparedManagers.removeAll()', 'guard generation == self.privacyGeneration']);
-  await patch(base + 'AdMobPlugin.swift', replace => {
+  await patch(base + 'AdMobPlugin.swift', (replace, within, current) => {
     const method = '        CAPPluginMethod(name: "requestConsentInfo", returnType: CAPPluginReturnPromise),';
-    replace(method, '        CAPPluginMethod(name: "discardPrivacyCaches", returnType: CAPPluginReturnPromise),\n' + method);
+    // The consent patch keeps its two registrations directly before
+    // requestConsentInfo on every run, so this one goes before them. Otherwise
+    // the registration order would differ between the first and second run.
+    const stored = '        CAPPluginMethod(name: "getStoredConsentChoices", returnType: CAPPluginReturnPromise),';
+    const before = current().includes(stored) ? stored : method;
+    replace(before, '        CAPPluginMethod(name: "discardPrivacyCaches", returnType: CAPPluginReturnPromise),\n' + before);
     replace('    @objc func requestConsentInfo(', `    // ${mark}
     @objc func discardPrivacyCaches(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -139,7 +148,7 @@ if (!platform || platform === 'android') {
         if (mAdViewLayout != null && mViewGroup != null) mViewGroup.removeView(mAdViewLayout);
     }`);
   }, [mark, 'mAdView.setAdListener(null)', 'mAdView = null']);
-  await patch(base + 'appopen/AppOpenAdPlugin.kt', replace => {
+  await patch(base + 'appopen/AppOpenAdPlugin.kt', (replace, within) => {
     replace('    private val preparedManagers', `    // ${mark}
     private var privacyGeneration = 0
     fun discardPrivacyCache() {
@@ -149,7 +158,8 @@ if (!platform || platform === 'android') {
     }
     private val preparedManagers`);
     replace('        val appContext = context.applicationContext', '        val generation = privacyGeneration\n        val appContext = context.applicationContext');
-    replace('        runOnMain(activity) {\n            val manager', '        runOnMain(activity) {\n            if (generation != privacyGeneration) { call.reject("Ad invalidated by privacy change"); return@runOnMain }\n            val manager');
+    // showAppOpen starts the same way; `generation` only exists in loadAppOpen.
+    within('    fun loadAppOpen(', '        runOnMain(activity) {\n            val manager', '        runOnMain(activity) {\n            if (generation != privacyGeneration) { call.reject("Ad invalidated by privacy change"); return@runOnMain }\n            val manager');
     replace('                onLoaded = {', '                onLoaded = {\n                    if (generation != privacyGeneration) { call.reject("Ad invalidated by privacy change"); return@loadAd }');
     replace('                onFailed = { loadAdError ->', '                onFailed = { loadAdError ->\n                    if (generation != privacyGeneration) { call.reject("Ad invalidated by privacy change"); return@loadAd }');
   }, [mark, 'preparedManagers.clear()', 'generation != privacyGeneration']);

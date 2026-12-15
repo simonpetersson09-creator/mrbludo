@@ -1,6 +1,7 @@
 /** Read-only iOS App Open telemetry. Never refresh/reset consent or gate SDK calls. */
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { replaceWithin } from './admob-patch-lib.js';
 const root = resolve('node_modules/@capacitor-community/admob/ios/Sources/AdMobPlugin');
 async function patch(file, edit) {
   const path = resolve(root, file);
@@ -85,7 +86,8 @@ await patch('AdMobPlugin.swift', (s, r) => {
         }
         appOpenAdPlugin.loadAppOpen(
 `);
-  s = r(s, '            notify: { [weak self] eventName, data in', `            diagnostic: { [weak self] stage in
+  // showAppOpen passes the same notify closure; diagnostics belong to the load.
+  s = replaceWithin(s, '    @objc func loadAppOpen(', '            notify: { [weak self] eventName, data in', `            diagnostic: { [weak self] stage in
                 guard let self = self else { return }
                 var row = self.appOpenDiagnosticSnapshot(stage)
                 row["attempt_id"] = attemptId
@@ -93,7 +95,7 @@ await patch('AdMobPlugin.swift', (s, r) => {
                 row["test_mode"] = call.getBool("diagnosticTestMode") ?? false
                 self.notifyListeners("appOpenDiagnostic", data: row, retainUntilConsumed: true)
             },
-            notify: { [weak self] eventName, data in`);
+            notify: { [weak self] eventName, data in`, 'AdMobPlugin.swift');
   s = r(s, '            self.consentExecutor.requestConsentInfo(call,', '            self.recordAppOpenDiagnostic("consent_before")\n            self.consentExecutor.requestConsentInfo(call,');
   s = r(s, '                call.resolve([:])\n            })', '                DispatchQueue.main.async { self.recordAppOpenDiagnostic("att_answer") }\n                call.resolve([:])\n            })');
   return s;
@@ -107,7 +109,7 @@ await patch('Consent/ConsentExecutor.swift', (s, r) => {
 });
 await patch('AppOpen/AppOpenAdPlugin.swift', (s, r) => {
   s = '// MRB_APP_OPEN_DIAGNOSTICS\n' + s;
-  s = r(s, '        notify: @escaping (String, [String: Any]) -> Void', '        diagnostic: @escaping (String) -> Void,\n        notify: @escaping (String, [String: Any]) -> Void');
+  s = replaceWithin(s, '    @objc func loadAppOpen(', '        notify: @escaping (String, [String: Any]) -> Void', '        diagnostic: @escaping (String) -> Void,\n        notify: @escaping (String, [String: Any]) -> Void', 'AppOpenAdPlugin.swift');
   s = r(s, '            self.preparedManagers[adUnitId]?.loadAd(onLoaded:', '            self.preparedManagers[adUnitId]?.loadAd(diagnostic: diagnostic, onLoaded:');
   return s;
 });
@@ -194,7 +196,8 @@ await upgrade('AppOpen/AppOpenAdManager.swift', (s, r) => {
   s = r(s, '        return appOpenAd != nil', '        if appOpenAd != nil { noteCachedAd("cache_reused") }\n        return appOpenAd != nil');
   s = r(s, '        ad.present(from: rootViewController)', '        noteCachedAd("presentation_requested")\n        ad.present(from: rootViewController)');
   s = r(s, '        let onOpened = self.onOpened', '        noteCachedAd("presentation_started")\n        let onOpened = self.onOpened');
-  s = r(s, '        appOpenAd = nil\n        loadedAt = nil\n        isShowingAd = false', '        noteCachedAd("cache_discarded", reason: "consumed")\n        appOpenAd = nil\n        loadedAt = nil\n        isShowingAd = false');
+  // The failed-presentation delegate releases the ad the same way; "consumed" is the dismissal only.
+  s = replaceWithin(s, '    public func adDidDismissFullScreenContent(', '        appOpenAd = nil\n        loadedAt = nil\n        isShowingAd = false', '        noteCachedAd("cache_discarded", reason: "consumed")\n        appOpenAd = nil\n        loadedAt = nil\n        isShowingAd = false', 'AppOpenAdManager.swift');
   const failed = '    public func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {\n        appOpenAd = nil';
   s = r(s, failed, failed.replace('        appOpenAd = nil', '        noteCachedAd("cache_discarded", reason: "presentation_failed")\n        appOpenAd = nil'));
   return s;
