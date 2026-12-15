@@ -30,14 +30,14 @@
 - Ordinary startup deduplicates anonymous sign-in and never discards a saved identity on storage/network failure; server middleware verifies every private request.
 - Capacitor launches the `dist-native` static bundle built by `vite.native.config.ts`, reusing TanStack Router's generated tree and the actual local game screens; only the root and server transport are substituted, so cold-start local play needs no server.
 - Packaged online actions use the authenticated `/api/public/native` JSON boundary with shared validators/handlers; the native service origin must be separately approved and cannot point at Yatzy or preview hosts.
-- Fonts and local gameplay imagery are bundled; native viewport synchronization uses visualViewport after mount, following Yatzy's principle without importing preview-only globals.
+- Fonts and local gameplay imagery are bundled; native viewport sync uses visualViewport after mount.
 - Native platform projects contain no release signing credentials; build scripts refuse preview/HTTP origins and never publish.
 - Keep Capacitor, iOS and Android app identities aligned; the native verifier checks the approved public Apple team and environment-specific APNs entitlements, never private signing credentials.
 - Native locale declarations map the 40 app dictionaries to platform tags (no → nb, pt → pt-PT); regression tests prevent platform language lists from drifting.
 - AndroidBackButton is the only owner of native back events; lifecycle/network runtime must not install a competing back handler that bypasses confirmation.
 - Ads are Yatzy's AdMob flow copied into `src/lib/ads/` (logic identical, only Ludo IDs; rewarded/banner IDs null) plus Yatzy's plugin patch scripts run on install/sync.
 - Push (APNs/FCM, Ludo's own Firebase only): server-only `push_tokens`/`push_sent`; `src/lib/push/` signs with WebCrypto, dedupes via event keys, skips watchers; permission asked on entering online play; visible alerts only.
-- Temporary native diagnostics are build-time opt-in, allowlisted event/status labels plus elapsed time only; never errors, URLs, identities, request data or credentials, never persisted or uploaded.
+- Temporary native diagnostics: build-time opt-in, allowlisted labels plus elapsed time only; never persisted or uploaded.
 - Android back button (`src/components/AndroidBackButton.tsx` + pure `src/lib/native/back-policy.ts`) and haptics (`src/lib/native/haptics.ts`) are ports of Yatzy's equivalents; leaving a match via back never forfeits.
 - App icon/splash source is `resources/icon.png`; Android adaptive layer: full-bleed `resources/android/adaptive-foreground.png` (no mask edge); `scripts/make-icons.mjs` regenerates committed `resources/`, and `scripts/set-native-icons.mjs` (run by native sync) overwrites Capacitor defaults, mirroring Yatzy's pipeline.
 - Quick play mirrors Yatzy: 15 s search; ≥2 humans start online with server-played `bot:*` seats (never get stats, played via heartbeat); alone → local bot game.
@@ -52,3 +52,4 @@
 - Admin activity (Yatzy-style): durable device number, per-visit heartbeats, `local_game` reports, Stockholm days in pure `activity-stats.ts`.
 - `/admin?hub_token=` (MrB. Admin iframe) is HMAC-verified server-side per call (`src/lib/admin/hub-token.ts`), held in memory since iframes may block cookies; `/admin` allows framing.
 - Native `BuildChannel` (TestFlight/debug) tags visits `ch:"test"`; server add-only inserts caller into `admin_activity_exclusions`.
+- `PUSH_PAUSED` gates `notify` and `native/push.ts` (no send, prompt or plugin load); ad/rating timing uses only `Stats.lifetimePlayed`; admin lists use `readAll` (capped responses).

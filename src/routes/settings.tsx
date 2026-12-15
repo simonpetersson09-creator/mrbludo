@@ -3,6 +3,7 @@ import { syncProfileName } from "@/lib/ludo/profile-name";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, BarChart3, Bell, BellRing, Camera, Check, ChevronRight, Dices, Globe, Gauge, ShieldCheck, Trash2, User, Vibrate } from "lucide-react";
+import { PUSH_PAUSED } from "@/lib/push/policy";
 import { NotificationsOffRow } from "@/components/NotificationsOffRow";
 import { AppVersion } from "@/components/AppVersion";
 import { DeletePlayerDataDialog } from "@/components/ludo/DeletePlayerDataDialog";
@@ -243,7 +244,7 @@ function SettingsPage() {
           </Card>
         </Section>
 
-        {notifs && (
+        {notifs && !PUSH_PAUSED && (
           <Section title={t("notifications")}>
             <NotificationsOffRow />
             <Card>

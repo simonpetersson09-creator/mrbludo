@@ -56,7 +56,6 @@ import {
 import { errorMessage, useTranslation } from "@/lib/i18n";
 import { AppOpenGameGate } from "@/components/AppOpenGameGate";
 import { usePostMatchExit } from "@/lib/ads/usePostMatchExit";
-import { markOnlineMatchFinished } from "@/lib/ads/local-stats";
 import { recordOnlineCaptures, recordOnlineFinish } from "@/lib/ludo/storage";
 
 export const Route = createFileRoute("/_authenticated/online/$matchId")({
@@ -659,9 +658,6 @@ function OnlineResultButtons({
   onHome: () => void;
 }) {
   const { t } = useTranslation();
-  useEffect(() => {
-    if (completed) markOnlineMatchFinished(matchId);
-  }, [completed, matchId]);
   const { leaving, leave } = usePostMatchExit(`online:${matchId}`, completed, onHome);
   return (
     <>

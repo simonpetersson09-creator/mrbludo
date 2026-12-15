@@ -40,3 +40,13 @@ describe("admin statistics reset", () => {
     expect(adminPeriodStart(now, "2026-09-01T00:00:00Z")).toBe(Date.parse("2026-10-09T10:00:00Z"));
   });
 });
+import { realMatches } from "./admin-period";
+it("admin match totals leave out matches played only by marked test players", () => {
+  const matches = [{ id: "test-only" }, { id: "mixed" }, { id: "real" }, { id: "empty" }];
+  const seats = [
+    { match_id: "test-only", user_id: "t1" }, { match_id: "test-only", user_id: "t2" },
+    { match_id: "mixed", user_id: "t1" }, { match_id: "mixed", user_id: "p1" },
+    { match_id: "real", user_id: "p1" },
+  ];
+  expect(realMatches(matches, seats, [{ user_id: "t1" }, { user_id: "t2" }]).map((m) => m.id)).toEqual(["mixed", "real", "empty"]);
+});

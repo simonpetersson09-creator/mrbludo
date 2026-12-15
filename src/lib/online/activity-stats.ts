@@ -82,24 +82,41 @@ const prevDay = (d: string) => new Date(Date.parse(d + "T12:00:00Z") - 86_400_00
 /**
  * Per-day "who played" maths. A player is a device (or the account when no device id is known);
  * local games come from local_game reports, online games from the player's own match seats.
+ * Rows before `since` (earlier in the 30-day window) are play history only: they decide who is
+ * new, but are never counted in a day's figures.
  */
 export function extrasByDay(
   events: ExtraEvent[],
   seats: { user_id: string; joined_at: string }[],
   profileCreated: Map<string, string>,
   days: string[],
+  since = "",
 ): Map<string, DayExtras> {
-  const app = events.filter((e) => APP(e.platform));
+  const allApp = events.filter((e) => APP(e.platform));
+  const app = allApp.filter((e) => e.created_at >= since);
   const deviceOf = new Map<string, string>();
-  for (const e of app) if (e.user_id && e.device_id && e.device_id !== "unknown") deviceOf.set(e.user_id, e.device_id);
+  for (const e of allApp) if (e.user_id && e.device_id && e.device_id !== "unknown") deviceOf.set(e.user_id, e.device_id);
   const keyOf = (user: string | null, device: string | null) => (device && device !== "unknown" ? device : user ? deviceOf.get(user) ?? `u:${user}` : null);
-  const appUsers = new Set(app.map((e) => e.user_id).filter(Boolean) as string[]);
+  const appUsers = new Set(allApp.map((e) => e.user_id).filter(Boolean) as string[]);
   const played = new Map<string, Set<string>>();
-  const add = (day: string, k: string | null) => { if (k) (played.get(day) ?? played.set(day, new Set()).get(day)!).add(k); };
-  for (const e of app) if (e.kind === "local_game") add(stockholmDate(e.created_at), keyOf(e.user_id, e.device_id));
-  for (const s of seats) if (appUsers.has(s.user_id)) add(stockholmDate(s.joined_at), keyOf(s.user_id, null));
+  const history = new Map<string, Set<string>>();
+  const add = (at: string, k: string | null) => {
+    if (!k) return;
+    const day = stockholmDate(at);
+    (history.get(day) ?? history.set(day, new Set()).get(day)!).add(k);
+    if (at >= since) (played.get(day) ?? played.set(day, new Set()).get(day)!).add(k);
+  };
+  for (const e of allApp) if (e.kind === "local_game") add(e.created_at, keyOf(e.user_id, e.device_id));
+  for (const s of seats) if (appUsers.has(s.user_id)) add(s.joined_at, keyOf(s.user_id, null));
   const firstPlay = new Map<string, string>();
-  for (const [day, set] of [...played].sort(([a], [b]) => a.localeCompare(b))) for (const k of set) if (!firstPlay.has(k)) firstPlay.set(k, day);
+  for (const [day, set] of [...history].sort(([a], [b]) => a.localeCompare(b))) for (const k of set) if (!firstPlay.has(k)) firstPlay.set(k, day);
+  // A phone's age starts at its oldest player identity, so one phone with several identities counts once.
+  const firstCreated = new Map<string, number>();
+  for (const e of allApp) {
+    const k = keyOf(e.user_id, e.device_id);
+    const c = e.user_id ? profileCreated.get(e.user_id) : undefined;
+    if (k && c) firstCreated.set(k, Math.min(firstCreated.get(k) ?? Infinity, Date.parse(c)));
+  }
   // Two newest app versions for problem counts.
   const versions = [...new Set(app.map((e) => (det(e) as { v?: unknown }).v).filter((v): v is string => typeof v === "string" && v !== "web"))]
     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true })).slice(0, 2);
@@ -108,9 +125,9 @@ export function extrasByDay(
     const today = played.get(day) ?? new Set<string>();
     const yesterday = played.get(prevDay(day)) ?? new Set<string>();
     const dayEv = app.filter((e) => stockholmDate(e.created_at) === day);
-    const ages = [...new Set(dayEv.map((e) => e.user_id).filter(Boolean) as string[])]
-      .map((u) => profileCreated.get(u)).filter(Boolean)
-      .map((c) => Math.max(0, (Date.parse(day + "T12:00:00Z") - Date.parse(c!)) / 86_400_000));
+    const ages = [...new Set(dayEv.map((e) => keyOf(e.user_id, e.device_id)).filter(Boolean) as string[])]
+      .map((k) => firstCreated.get(k)).filter((c): c is number => c !== undefined)
+      .map((c) => Math.max(0, (Date.parse(day + "T12:00:00Z") - c) / 86_400_000));
     const post = dayEv.filter((e) => e.kind === "ad" && (det(e) as { name?: unknown }).name === "post_match_exit") as ExtraEvent[];
     const pd = (e: ExtraEvent) => det(e) as { result?: unknown; completed?: unknown; matchKey?: unknown };
     out.set(day, {

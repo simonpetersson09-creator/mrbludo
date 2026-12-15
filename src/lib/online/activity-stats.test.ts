@@ -57,3 +57,21 @@ _t("push plugin errors are not admin problem events", () => {
   _e(_isPushError({ message: 'Error: "PushNotifications.then()" is not implemented on android' })).toBe(true);
   _e(_isPushError({ message: "TypeError: x is undefined" })).toBe(false);
 });
+
+test("a phone that played before the statistics reset is not a new player afterwards", () => {
+  const e = (device: string, at: string) => ({ kind: "local_game", device_id: device, user_id: "u" + device, platform: "ios", detail: { phase: "start" }, created_at: at });
+  const ev = [e("a", "2026-11-10T10:00:00Z"), e("a", "2026-11-19T10:00:00Z"), e("b", "2026-11-19T11:00:00Z")];
+  const r = extrasByDay(ev, [], new Map(), ["2026-11-19"], "2026-11-18T23:00:00Z").get("2026-11-19")!;
+  expect([r.played, r.newPlayers]).toEqual([2, 1]);
+});
+test("activity earlier on the reset day is history only, never counted in the day's figures", () => {
+  const e = (device: string, at: string) => ({ kind: "local_game", device_id: device, user_id: "u" + device, platform: "ios", detail: { phase: "start" }, created_at: at });
+  const r = extrasByDay([e("a", "2026-11-19T08:00:00Z"), e("b", "2026-11-19T21:00:00Z")], [], new Map(), ["2026-11-19"], "2026-11-19T20:00:00Z").get("2026-11-19")!;
+  expect(r.played).toBe(1);
+});
+test("app age is per phone: two identities on one phone count once, from the oldest", () => {
+  const e = (user: string, device: string) => ({ kind: "session", device_id: device, user_id: user, platform: "ios", detail: {}, created_at: "2026-11-19T10:00:00Z" });
+  const created = new Map([["u1", "2026-11-09T12:00:00Z"], ["u2", "2026-11-19T09:00:00Z"], ["u3", "2026-11-17T12:00:00Z"]]);
+  const r = extrasByDay([e("u1", "a"), e("u2", "a"), e("u3", "b")], [], created, ["2026-11-19"]).get("2026-11-19")!;
+  expect(r.avgAppAge).toBe(6); // (10 + 2) / 2 phones, not three identities
+});

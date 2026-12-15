@@ -24,3 +24,13 @@ export function adminPeriodStart(now: number, resetAt: string | null): number {
 export function adminReportingDays(now: number, periodStart: number): string[] {
   return stockholmDays(now, periodStart);
 }
+
+/** Matches whose every seated player is a marked test player are left out of admin match totals. */
+export function realMatches<T extends { id: string }>(
+  matches: T[], seats: { match_id: string; user_id: string }[], exclusions: { user_id: string }[],
+): T[] {
+  const testers = new Set(exclusions.map((e) => e.user_id));
+  const byMatch = new Map<string, boolean>();
+  for (const s of seats) byMatch.set(s.match_id, (byMatch.get(s.match_id) ?? true) && testers.has(s.user_id));
+  return matches.filter((m) => byMatch.get(m.id) !== true);
+}

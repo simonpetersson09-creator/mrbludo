@@ -50,8 +50,10 @@ import {
   adminPeriodStart,
   adminReportingDays,
   appPlayerIds,
+  realMatches,
 } from "./admin-period";
 import { withStepTiming } from "./step-timing";
+import { readAll } from "./read-all";
 import { appOpenDiagnosticsSince, isAppOpenDiagnostic } from "./ad-diagnostics";
 const admin = async () => (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 type Admin = Awaited<ReturnType<typeof admin>>;
@@ -1338,47 +1340,76 @@ export const adminOverviewData = async () => {
   if (resetError) throw resetError;
   const periodStart = adminPeriodStart(now, reset?.created_at ?? null);
   const sinceStats = new Date(periodStart).toISOString();
-  const [matches, events, profiles, liveSeats, exclusions] = await Promise.all([
-    db
-      .from("matches")
-      .select("status, created_at, finished_at, max_players")
-      .gte("created_at", sinceStats)
-      .limit(5000),
+  const VISIT_KINDS = ["session", "heartbeat", "session_end", "local_game"];
+  const eventCols = "kind, user_id, device_id, platform, detail, created_at";
+  // Every list is read in full pages: one response is capped, so a single read would silently drop rows.
+  const [matchRows, ev, timing, profileRows, liveSeats, exclusions] = await Promise.all([
+    readAll((from, to) =>
+      db
+        .from("matches")
+        .select("id, status, created_at, finished_at, max_players")
+        .gte("created_at", sinceStats)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
+    // Match, error and ad events, newest first (visits and timings are read separately below).
+    readAll((from, to) =>
+      db
+        .from("app_events")
+        .select(eventCols)
+        .not("kind", "in", `(${[...VISIT_KINDS, "server_timing"].join(",")})`)
+        .gte("created_at", since30)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    ),
+    // Server timings only feed the newest alerts, so the latest page is enough.
     db
       .from("app_events")
-      .select("kind, user_id, device_id, platform, detail, created_at")
+      .select(eventCols)
+      .eq("kind", "server_timing")
       .gte("created_at", since30)
       .order("created_at", { ascending: false })
-      .limit(10000),
-    db.from("profiles").select("id, created_at, last_seen").limit(10000),
+      .limit(1000),
+    readAll((from, to) =>
+      db.from("profiles").select("id, created_at, last_seen").order("id").range(from, to),
+    ),
     db
       .from("match_players")
       .select("user_id, last_seen")
       .gte("last_seen", new Date(Math.max(periodStart, now - 2 * 60_000)).toISOString()),
     db.from("admin_activity_exclusions").select("user_id, device_id"),
   ]);
-  const { data: seatRows } = await db
-    .from("match_players")
-    .select("user_id, joined_at")
-    .gte("joined_at", sinceStats)
-    .limit(10000);
   if (exclusions.error) throw exclusions.error;
-  // Visit/local-game reports are read in full pages so busy diagnostics can never crowd them out.
-  const visitRows: ActivityEvent[] = [];
-  for (let offset = 0; offset < 100_000; offset += 1000) {
-    const { data: page, error } = await db
-      .from("app_events")
-      .select("kind, user_id, device_id, platform, detail, created_at")
-      .in("kind", ["session", "heartbeat", "session_end", "local_game"])
-      .gte("created_at", sinceStats)
-      .order("created_at")
-      .order("id")
-      .range(offset, offset + 999);
-    if (error) throw error;
-    visitRows.push(...(page ?? []));
-    if ((page?.length ?? 0) < 1000) break;
-  }
-  const ev = events.data ?? [];
+  if (timing.error) throw timing.error;
+  // Seats and visit/local-game reports cover the whole 30-day window: rows before the reset are
+  // play history only (who is a new player), never counted in the period's figures.
+  const [seatRows, windowRows] = await Promise.all([
+    readAll((from, to) =>
+      db
+        .from("match_players")
+        .select("match_id, user_id, joined_at")
+        .gte("joined_at", since30)
+        .order("joined_at")
+        .order("match_id")
+        .order("user_id")
+        .range(from, to),
+    ),
+    readAll((from, to) =>
+      db
+        .from("app_events")
+        .select(eventCols)
+        .in("kind", VISIT_KINDS)
+        .gte("created_at", since30)
+        .order("created_at")
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const visitRows = windowRows.filter((e) => e.created_at >= sinceStats);
+  const timingRows = timing.data ?? [];
+  const profiles = { data: profileRows };
   const activity = adminActivityEvents(ev, exclusions.data ?? []);
   const allActivity = adminActivityEvents(
     [...ev, ...visitRows] as typeof ev,
@@ -1411,15 +1442,13 @@ export const adminOverviewData = async () => {
   );
   const extras = extrasByDay(
     adminActivityEvents(
-      [
-        ...ev.filter((e) => e.created_at >= sinceStats && e.kind !== "local_game"),
-        ...visitRows,
-      ] as ExtraEvent[],
+      [...ev, ...windowRows] as ExtraEvent[],
       exclusions.data ?? [],
     ) as ExtraEvent[],
-    (seatRows ?? []) as { user_id: string; joined_at: string }[],
+    seatRows,
     new Map((profiles.data ?? []).map((p) => [p.id, p.created_at])),
     reportDays,
+    sinceStats,
   );
   for (const d of reportDays) {
     const dayEv = activity.filter(
@@ -1453,7 +1482,8 @@ export const adminOverviewData = async () => {
     ).length;
     return Math.round((kept / cohort.length) * 100);
   };
-  const m = matches.data ?? [];
+  // Same test exclusions as the activity table: matches played only by marked test players are left out.
+  const m = realMatches(matchRows, seatRows, exclusions.data ?? []);
   return {
     totals: {
       players: profs.length,
@@ -1469,7 +1499,7 @@ export const adminOverviewData = async () => {
     retention: { d1: retention(1), d7: retention(7), d30: retention(30) },
     days,
     healthAlerts: healthAlerts(
-      ev
+      timingRows
         .filter(
           (e) =>
             e.kind === "server_timing" &&
@@ -1486,8 +1516,7 @@ export const adminOverviewData = async () => {
           };
         }),
     ).slice(0, 20),
-    slowOps: ev
-      .filter((e) => e.kind === "server_timing")
+    slowOps: timingRows
       .slice(0, 30)
       .map((e) => ({ at: e.created_at, detail: e.detail })),
     errors: ev

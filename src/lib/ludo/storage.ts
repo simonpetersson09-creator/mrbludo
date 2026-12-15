@@ -103,7 +103,9 @@ export function statsForYear(raw: Partial<Stats>, year: number): Stats {
   saved.wins = Math.min(saved.wins ?? 0, saved.played ?? 0);
   saved.forfeits = Math.min(saved.forfeits ?? 0, saved.played ?? 0);
   if (raw.year !== undefined && !Number.isInteger(raw.year)) delete saved.year;
-  const lifetimePlayed = Math.max(cleanCount(raw.lifetimePlayed ?? raw.played), saved.played ?? 0);
+  // Lifetime = fully played matches (give-ups excluded); it is the one counter behind ad and rating timing.
+  const completed = Math.max(0, (saved.played ?? 0) - (saved.forfeits ?? 0));
+  const lifetimePlayed = Math.max(cleanCount(raw.lifetimePlayed ?? completed), completed);
   if ((saved.year ?? year) === year) return { ...DEFAULT_STATS, ...saved, year, lifetimePlayed };
   return { ...DEFAULT_STATS, year, lifetimePlayed };
 }
@@ -134,7 +136,7 @@ export function addOnlineResult(st: Stats, state: GameState, seat: number, piece
   return {
     ...st,
     played: st.played + 1,
-    lifetimePlayed: (st.lifetimePlayed ?? 0) + 1,
+    lifetimePlayed: (st.lifetimePlayed ?? 0) + (p?.forfeited ? 0 : 1),
     wins: st.wins + (state.winner === seat ? 1 : 0),
     forfeits: st.forfeits + (p?.forfeited ? 1 : 0),
     piecesHome: st.piecesHome + piecesHome,

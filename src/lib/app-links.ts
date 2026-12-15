@@ -1,9 +1,9 @@
 /**
- * Store listings for Mr. B Ludo. Both are empty until the app is approved and
- * live; the download page then says "coming soon" instead of linking nowhere.
+ * Store listings for Mr. B Ludo. An empty address makes the download page say
+ * "coming soon" for that store instead of linking nowhere.
  * Yatzy keeps the same shape in its own app-links module (read-only reference).
  */
-export const APP_STORE_URL = "";
+export const APP_STORE_URL = "https://apps.apple.com/us/app/mr-b-ludo/id6830115957";
 export const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.simonpetersson.mrbludo";
 

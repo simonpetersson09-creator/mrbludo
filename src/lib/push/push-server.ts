@@ -4,6 +4,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { translateFor, type TranslationKey } from "@/lib/i18n";
 import { readApnsCreds, normalizeEnv, type ApnsEnv } from "./apns";
 import { readFcmCreds } from "./fcm";
+import { PUSH_PAUSED } from "./policy";
 import { deliver, type DeliverResult, type PushStore } from "./deliver";
 
 type Db = SupabaseClient<Database>;
@@ -40,6 +41,8 @@ export interface NotifyJob { kind: PushKind; userId: string; key?: string; path:
 
 /** Sends one event to every device of one player. Never throws and never holds a game action longer than ~3 s. */
 export async function notify(db: Db, job: NotifyJob, fetchFn: typeof fetch = fetch): Promise<DeliverResult | null> {
+  // Every send path ends here, so the pause holds for match events, reminders and admin tests alike.
+  if (PUSH_PAUSED) return null;
   const creds = readApnsCreds(process.env);
   const fcm = readFcmCreds(process.env);
   if (!creds && !fcm) return null;

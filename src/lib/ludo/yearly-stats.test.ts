@@ -12,4 +12,7 @@ describe("yearly statistics", () => {
     const s = statsForYear({ played: 4 }, 2026);
     expect([s.played, s.year, s.lifetimePlayed]).toEqual([4, 2026, 4]);
   });
+  it("a phone that has only given up has no fully played match yet", () => {
+    expect(statsForYear({ played: 1, forfeits: 1 }, 2026).lifetimePlayed).toBe(0);
+  });
 });

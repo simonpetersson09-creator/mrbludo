@@ -2,7 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { registerPushToken, setReminders, unregisterPushToken } from "@/lib/online/online.functions";
 import { loadNotificationPrefs } from "@/lib/ludo/storage";
 import { getLanguage, subscribeLanguageChanges } from "@/lib/i18n/language";
-import { safePushPath } from "@/lib/push/policy";
+import { PUSH_PAUSED, safePushPath } from "@/lib/push/policy";
 
 const TOKEN_KEY = "mrb-ludo:v1:push-token";
 /** iPhone (APNs) and Android (Firebase Cloud Messaging) use the same plugin and flow. */
@@ -11,7 +11,8 @@ const platform = (): "ios" | "android" | null => {
   const p = Capacitor.getPlatform();
   return p === "ios" || p === "android" ? p : null;
 };
-const isIos = () => platform() !== null;
+/** While push is on hold the app never loads the plugin, asks for permission or registers a token. */
+const isIos = () => !PUSH_PAUSED && platform() !== null;
 const ANDROID_CHANNEL = "mrb-ludo";
 type PushPlugin = typeof import("@capacitor/push-notifications").PushNotifications;
 /** Wrapped in an object: awaiting the Capacitor proxy itself calls its missing `.then()` and throws. */
@@ -94,10 +95,11 @@ async function requestPush(): Promise<void> {
 
 /** Before this player's identity is erased: the phone stops receiving their notifications. */
 export async function forgetPushToken(): Promise<void> {
-  if (!isIos()) return;
+  if (platform() === null) return;
   let token: string | null = null;
   try { token = localStorage.getItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch { /* none */ }
   if (token) { try { await unregisterPushToken({ data: { token, platform: platform() ?? "ios" } }); } catch { /* server also deletes on erase */ } }
+  if (PUSH_PAUSED) return;
   try { await (await loadPlugin()).Push.unregister(); } catch { /* unavailable */ }
 }
 
