@@ -1,0 +1,2 @@
+# Online transport
+- Keep native online-client exports aligned with online.functions and the native API operation allowlist; admin hub calls must verify the HMAC token server-side on every request, so static iOS/Android packaging never bypasses authorization.
