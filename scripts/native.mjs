@@ -45,6 +45,12 @@ try {
     if (!config.includes('appId: "com.simonpetersson.mrbludo"') || !gradle.includes('applicationId "com.simonpetersson.mrbludo"') || (ios.match(/PRODUCT_BUNDLE_IDENTIFIER = com\.simonpetersson\.mrbludo;/g) || []).length !== 2) throw new Error("Approved Ludo app identity missing");
     if (!gradle.includes('versionCode 1') || !gradle.includes('versionName "1.0"') || (ios.match(/CURRENT_PROJECT_VERSION = 1;/g) || []).length !== 2 || (ios.match(/MARKETING_VERSION = 1.0;/g) || []).length !== 2) throw new Error("Android/iOS app versions differ");
     if (!spm.includes('exact: "8.6.0"')) throw new Error("iOS Capacitor package version differs");
+    // AGP 8 generates BuildConfig only on request, and only in the Gradle namespace package.
+    const javaDir = "android/app/src/main/java/com/simonpetersson/mrbludo";
+    const usesBuildConfig = readdirSync(javaDir).filter(f => /\.(java|kt)$/.test(f)).filter(f => /\bBuildConfig\./.test(readFileSync(`${javaDir}/${f}`, "utf8")));
+    if (usesBuildConfig.length && !/buildFeatures\s*\{[^}]*buildConfig\s*=?\s*true/.test(gradle)) throw new Error(`Android BuildConfig generation is off but used by: ${usesBuildConfig.join(", ")}`);
+    const namespace = (gradle.match(/namespace\s*=?\s*"([^"]+)"/) || [])[1];
+    for (const f of usesBuildConfig) if (!readFileSync(`${javaDir}/${f}`, "utf8").includes(`package ${namespace};`)) throw new Error(`${f} is outside the Gradle namespace, so BuildConfig is not visible to it`);
     for (const path of sourceOnly ? [] : ["android/app/src/main/assets", "ios/App/App"]) {
       requireFiles([`${path}/public/index.html`, `${path}/capacitor.config.json`]);
       const synced = JSON.parse(readFileSync(`${path}/capacitor.config.json`, "utf8"));
