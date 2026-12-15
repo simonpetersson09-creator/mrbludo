@@ -3,6 +3,11 @@ import { activityByDay, stockholmDate, stockholmDays } from "./activity-stats";
 import { logEventInput } from "./online-inputs";
 
 describe("admin activity", () => {
+  it("deduplicates local match starts and finishes, without counting rolls or forfeits as completed", () => {
+    const e = (phase: string) => ({ kind: "local_game", platform: "ios", device_id: "d1", detail: { phase, gid: "g1" }, created_at: "2026-12-15T10:00:00Z" });
+    const row = activityByDay([e("start"), e("start"), e("resume"), e("roll"), e("forfeit"), e("finish"), e("finish")], ["2026-12-15"]).get("2026-12-15")!;
+    expect([row.localStarted, row.localFinished]).toEqual([1, 1]);
+  });
   it("buckets days in Stockholm time, not UTC", () => {
     expect(stockholmDate("2026-11-09T23:30:00Z")).toBe("2026-11-10");
     expect(stockholmDays(Date.parse("2026-11-09T23:30:00Z"), Date.parse("2026-11-08T09:43:00Z"))).toEqual(["2026-11-08", "2026-11-09", "2026-11-10"]);

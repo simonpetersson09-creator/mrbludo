@@ -19,7 +19,7 @@ import { AppOpenGameGate } from "@/components/AppOpenGameGate";
 import { usePostMatchExit } from "@/lib/ads/usePostMatchExit";
 import { reportLocalGame } from "@/lib/online/report";
 import { eventKey, localGiveUp, piecesInGoal } from "@/lib/ludo/local-result";
-import { clearGame, loadGame, loadSettings, loadStats, saveGame, saveStats } from "@/lib/ludo/storage";
+import { activeGameId, clearGame, loadGame, loadSettings, loadStats, saveGame, saveStats } from "@/lib/ludo/storage";
 import { RollLabel } from "@/components/ludo/RollLabel";
 import { ExtraRollBanner } from "@/components/ludo/ExtraRollBanner";
 import { useOwnAvatar } from "@/lib/ludo/avatar";
@@ -62,6 +62,8 @@ function PlayPage() {
   const statsDone = useRef(false);
   // The last event already counted in statistics (set from a resumed save so it is not counted again).
   const countedEvent = useRef("");
+  const gameId = useRef<string | null>(null);
+  const startReported = useRef(false);
   const settings = useMemo(() => loadSettings(), []);
 
   useEffect(() => {
@@ -69,7 +71,11 @@ function PlayPage() {
     if (!g) navigate({ to: "/setup" });
     else {
       countedEvent.current = eventKey(g);
-      if (g.turnCount === 0 && !g.lastEvent) reportLocalGame("start", g);
+      gameId.current = activeGameId();
+      if (!startReported.current) {
+        startReported.current = true;
+        reportLocalGame(g.turnCount === 0 && !g.lastEvent ? "start" : "resume", g, gameId.current);
+      }
       setState(g);
     }
   }, [navigate]);
@@ -95,6 +101,7 @@ function PlayPage() {
     window.setTimeout(() => {
       setRolling(false);
       if (human) void playDiceLandHaptic();
+      reportLocalGame("roll", state, gameId.current, value);
       setState((s) => (s && s.phase === "roll" ? applyRoll(s, value) : s));
       busy.current = false;
     }, human ? ROLL_MS : BOT_ROLL_MS[settings.botSpeed]);
@@ -137,7 +144,7 @@ function PlayPage() {
   useEffect(() => {
     if (!state || state.phase !== "finished" || statsDone.current) return;
     statsDone.current = true;
-    reportLocalGame("finish", state);
+    reportLocalGame(state.players.some(p => !p.isBot && p.forfeited) ? "forfeit" : "finish", state, gameId.current);
     if (state.winner === 0) void playSuccessHaptic();
     clearGame();
     const st = loadStats();
@@ -201,8 +208,8 @@ function PlayPage() {
             <RollLabel state={state} canRoll={canRoll} myTurn={humanTurn} handover={handover} />
           </button>
           <div className="flex items-center justify-center gap-2">
-            <button className="game-nav-btn" onClick={() => navigate({ to: "/" })}>{t("home")}</button>
-            <button className="game-nav-btn game-nav-btn-danger" onClick={() => setConfirmForfeit(true)} disabled={state.phase === "finished"}>{t("forfeit")}</button>
+            <button data-play-action="home" className="game-nav-btn" onClick={() => navigate({ to: "/" })}>{t("home")}</button>
+            <button data-play-action="forfeit" className="game-nav-btn game-nav-btn-danger" onClick={() => setConfirmForfeit(true)} disabled={state.phase === "finished"}>{t("forfeit")}</button>
           </div>
         </div>
       </div>

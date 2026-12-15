@@ -116,7 +116,7 @@ function HomePage() {
       {resumes.length > 0 && (
         <div className="home-stack relative">
           {resumes.map((resume) => (
-          <Link key={resume.id} to="/play" onClick={() => selectGame(resume.id)} className={`home-match-card font-display ${resume.myTurn ? "home-match-card-turn" : "home-match-card-waiting"}`}>
+          <Link data-play-action="resume_local" key={resume.id} to="/play" onClick={() => selectGame(resume.id)} className={`home-match-card font-display ${resume.myTurn ? "home-match-card-turn" : "home-match-card-waiting"}`}>
             <span className={`home-card-chip${resume.myTurn ? " home-card-chip-light" : ""}`}><Play /></span>
             <span className="flex min-w-0 flex-1 flex-col justify-center gap-[3px]">
               <span className="truncate text-[11px] font-bold leading-none">{t("resumeMatch")}</span>
@@ -134,7 +134,7 @@ function HomePage() {
       <div className="home-stack">
                 <div className="relative">
         {firstHint && <div className="home-quick-hint" role="note">{t("firstPlayHint")}</div>}
-        <button className={`home-action w-full font-display${firstHint ? " home-quick-glow" : ""}`} aria-expanded={showQuick} onClick={() => { doneFirstHint(); setShowQuick((v) => !v); }}><span aria-hidden="true" className="home-action-icon">🎲</span><span>{t("quickMatchBot")}</span></button>
+        <button data-play-action="quick_match" className={`home-action w-full font-display${firstHint ? " home-quick-glow" : ""}`} aria-expanded={showQuick} onClick={() => { doneFirstHint(); setShowQuick((v) => !v); }}><span aria-hidden="true" className="home-action-icon">🎲</span><span>{t("quickMatchBot")}</span></button>
         </div>
         {showQuick && (
           <div className="space-y-2 overflow-hidden rounded-xl border border-primary/30 bg-card/80 p-2.5">
@@ -144,7 +144,7 @@ function HomePage() {
               <p className="mb-1 text-[11px] font-semibold text-foreground">{t("selectPlayerCount")}</p>
               <div className="flex gap-1.5">
                 {[1, 2, 3].map((n) => (
-                  <button key={n} type="button" onClick={() => setSearch(n + 1)}
+                  <button data-play-action={`opponents_${n}`} key={n} type="button" onClick={() => setSearch(n + 1)}
                     className="min-h-9 flex-1 rounded-lg border border-gold/40 bg-gold/10 px-1 py-1.5 text-center font-display text-[11px] font-bold leading-tight text-foreground transition-all active:scale-95 active:bg-gold/25">
                     {n} {n === 1 ? t("opponent") : t("opponents")}
                   </button>
@@ -153,12 +153,12 @@ function HomePage() {
             </div>
           </div>
         )}
-        <Link to="/online" className="home-action font-display"><span aria-hidden="true" className="home-action-icon">🌐</span><span>{t("playOnline")}</span></Link>
-        <Link to="/stats" className="home-action font-display"><BarChart3 size={16} /><span>{t("stats")}</span></Link>
+        <Link data-play-action="friend_game" to="/online" className="home-action font-display"><span aria-hidden="true" className="home-action-icon">🌐</span><span>{t("playOnline")}</span></Link>
+        <Link data-play-action="stats" to="/stats" className="home-action font-display"><BarChart3 size={16} /><span>{t("stats")}</span></Link>
       </div>
       <div className="home-round-row relative z-20">
         <div className="home-round-item relative">
-          <button ref={langBtnRef} type="button" className="home-round-action" aria-label={t("languageLabel")} aria-expanded={showLangs} onClick={toggleLangs}>
+          <button data-play-action="language" ref={langBtnRef} type="button" className="home-round-action" aria-label={t("languageLabel")} aria-expanded={showLangs} onClick={toggleLangs}>
             <Globe className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
           <span className="home-round-label">{t("languageLabel")}</span>
@@ -185,11 +185,11 @@ function HomePage() {
             </div>
           )}
         </div>
-        <Link to="/settings" className="home-round-item">
+        <Link data-play-action="settings" to="/settings" className="home-round-item">
           <span className="home-round-action"><Settings className="h-4 w-4 sm:h-5 sm:w-5" /></span>
           <span className="home-round-label">{t("settings")}</span>
         </Link>
-        <Link to="/friends" className="home-round-item">
+        <Link data-play-action="friends" to="/friends" className="home-round-item">
           <span className="home-round-action"><Users className="h-4 w-4 sm:h-5 sm:w-5" /></span>
           <span className="home-round-label">{t("friends")}</span>
         </Link>

@@ -7,6 +7,7 @@ import { withDeadline } from "@/lib/online/deadline";
 import { leaveMatch, quickFinalize, quickMatch, quickStatus } from "@/lib/online/online.functions";
 import { useTranslation } from "@/lib/i18n";
 import { setQuickSearchActive } from "@/lib/ads/waiting-room";
+import { reportAppEvent } from "@/lib/online/report";
 
 /** Same timing as Yatzy's QuickMatchSearch. */
 const SEARCH_MS = 15_000;
@@ -42,9 +43,11 @@ export function QuickMatchSearch({ players, variant, onMatch, onNoMatch, onCance
     let timer: number | undefined;
     let cancelled = false;
     const startedAt = Date.now();
+    reportAppEvent("quick_match_started", { players, variant });
     const finish = (fn: () => void) => { if (cancelled || doneRef.current) return; doneRef.current = true; fn(); };
-    const local = () => finish(() => cb.current.onNoMatch());
+    const local = () => finish(() => { reportAppEvent("quick_match_local", { players, variant, elapsed_ms: Date.now() - startedAt }); cb.current.onNoMatch(); });
     const matched = (id: string, others: string[]) => finish(() => {
+      reportAppEvent("quick_match_online", { players, variant, elapsed_ms: Date.now() - startedAt });
       if (others.length) { setFound(others.join(", ")); timer = window.setTimeout(() => cb.current.onMatch(id), FOUND_MS); }
       else cb.current.onMatch(id);
     });
@@ -112,7 +115,7 @@ export function QuickMatchSearch({ players, variant, onMatch, onNoMatch, onCance
               <div className="h-1 overflow-hidden rounded-full bg-secondary">
                 <div className="quick-search-progress h-full bg-primary" style={{ animationDuration: `${SEARCH_MS}ms` }} />
               </div>
-              <button type="button" onClick={onCancel} className="h-11 w-full rounded-[10px] bg-secondary font-semibold text-secondary-foreground transition active:scale-[0.98]">
+              <button data-play-action="search_cancel" type="button" onClick={onCancel} className="h-11 w-full rounded-[10px] bg-secondary font-semibold text-secondary-foreground transition active:scale-[0.98]">
                 {t("cancelSearch")}
               </button>
             </>

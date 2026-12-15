@@ -20,6 +20,7 @@ export type Database = {
           device_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device_id?: string | null
@@ -42,6 +43,7 @@ export type Database = {
           platform: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           detail?: Json | null
@@ -70,6 +72,7 @@ export type Database = {
           requester: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           addressee: string
           created_at?: string
@@ -95,6 +98,7 @@ export type Database = {
           status: string
           to_user: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           from_user: string
@@ -134,6 +138,7 @@ export type Database = {
           seat: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar?: string
           color: number
@@ -185,6 +190,7 @@ export type Database = {
           verified: boolean
           version: number
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -229,6 +235,7 @@ export type Database = {
           user_id: string
           wins: number
         }
+        ComputedFields: never
         Insert: {
           captures?: number
           forfeits?: number
@@ -260,6 +267,7 @@ export type Database = {
           id: string
           last_seen: string
         }
+        ComputedFields: never
         Insert: {
           avatar?: string
           avatar_image?: string | null
@@ -288,6 +296,7 @@ export type Database = {
           key: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           key: string
@@ -313,6 +322,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           environment?: string
@@ -344,6 +354,7 @@ export type Database = {
           locked_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           locked_at?: string
           user_id: string
@@ -360,6 +371,7 @@ export type Database = {
           key: string
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           hits?: number
           key: string
@@ -378,6 +390,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -406,7 +419,7 @@ export type Database = {
         }
         Returns: undefined
       }
-      cleanup_stale_matches: { Args: never; Returns: Json }
+      cleanup_stale_matches: { Args: Record<PropertyKey, never>; Returns: Json }
       commit_match: {
         Args: {
           _deltas: Json
@@ -418,7 +431,7 @@ export type Database = {
         }
         Returns: boolean
       }
-      get_my_ranks: { Args: never; Returns: Json }
+      get_my_ranks: { Args: Record<PropertyKey, never>; Returns: Json }
       get_top_countries: {
         Args: { _limit?: number }
         Returns: {
@@ -467,7 +480,7 @@ export type Database = {
         }
         Returns: string
       }
-      unique_default_name: { Args: never; Returns: string }
+      unique_default_name: { Args: Record<PropertyKey, never>; Returns: string }
       weekly_reminder_targets: {
         Args: { _limit?: number }
         Returns: {

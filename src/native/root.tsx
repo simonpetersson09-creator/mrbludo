@@ -9,7 +9,8 @@ import { SwipeBack } from "@/components/SwipeBack";
 import { AppPresence } from "@/components/AppPresence";
 import { initDeviceId } from "@/lib/online/telemetry";
 import { startActivityTracking } from "@/lib/online/activity";
-import { reportAppError } from "@/lib/online/report";
+import { flushQueuedReports, reportAppError } from "@/lib/online/report";
+import { PlayJourneyHost } from "@/components/PlayJourneyHost";
 import { ensurePlayerSession } from "@/lib/auth/player";
 import { syncProfileName } from "@/lib/ludo/profile-name";
 import { supabase } from "@/lib/auth/client";
@@ -39,7 +40,7 @@ function NativeRoot() {
         nativeDiagnostic("session", "ready");
         void syncProfileName();
         // Counts this phone as an app device in the admin panel once its durable number is known.
-        void deviceReady.then(() => activity.ready());
+        void deviceReady.then(() => { activity.ready(); void flushQueuedReports(); });
         return router.invalidate();
       }).catch(() => nativeDiagnostic("session", "failed"));
     };
@@ -61,5 +62,5 @@ function NativeRoot() {
     });
     return () => { stopped = true; activity.stop(); cleanup?.(); pushCleanup?.(); viewportCleanup(); data.subscription.unsubscribe(); window.removeEventListener("online", connect); window.removeEventListener(RESUME_EVENT, connect); window.removeEventListener("error", onError); window.removeEventListener("unhandledrejection", onRejection); };
   }, [router, queryClient]);
-  return <QueryClientProvider client={queryClient}><HeadContent /><AndroidBackButton /><SwipeBack /><NativeDeepLinks /><AppPresence /><Outlet /><Toaster position="top-center" duration={6000} className="toaster group mrb-toaster" offset={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} /></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><HeadContent /><PlayJourneyHost /><AndroidBackButton /><SwipeBack /><NativeDeepLinks /><AppPresence /><Outlet /><Toaster position="top-center" duration={6000} className="toaster group mrb-toaster" offset={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }} /></QueryClientProvider>;
 }

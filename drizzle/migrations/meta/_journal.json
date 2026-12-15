@@ -155,6 +155,13 @@
       "when": 1795529606753,
       "tag": "0021_migration",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797330272590,
+      "tag": "0022_deduplicate_app_reports",
+      "breakpoints": true
     }
   ]
 }

@@ -18,9 +18,9 @@ describe("one prompt at a time", () => {
 });
 
 describe("offline report queue", () => {
-  it("keeps at most 30 reports, newest last", () => {
+  it("keeps a bounded offline backlog, newest last", () => {
     let q = parseQueue(null, 0);
-    for (let i = 0; i < 35; i++) q = enqueue(q, { kind: "error", detail: { i }, at: i });
+    for (let i = 0; i < REPORT_QUEUE_MAX + 5; i++) q = enqueue(q, { kind: "error", detail: { i }, at: i });
     expect(q).toHaveLength(REPORT_QUEUE_MAX);
     expect(q[0].detail["i"]).toBe(5);
   });

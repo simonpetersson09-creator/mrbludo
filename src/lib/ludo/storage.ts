@@ -62,6 +62,8 @@ function readSaves(): SavedGame[] {
 }
 function writeSaves(list: SavedGame[]) { write(GAMES, list.slice(0, MAX_SAVED_GAMES)); }
 const activeId = () => { try { return localStorage.getItem(ACTIVE); } catch { return null; } };
+/** Stable local match identifier for diagnostics; never a player identity. */
+export const activeGameId = activeId;
 
 /** Unfinished matches, most recently played first. */
 export const listGames = (): SavedGame[] => readSaves().sort((x, y) => y.updatedAt - x.updatedAt);

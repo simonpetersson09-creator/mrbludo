@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX app_events_mobile_report_once ON public.app_events (user_id, (detail->>'mrb_report_id')) WHERE detail ? 'mrb_report_id';

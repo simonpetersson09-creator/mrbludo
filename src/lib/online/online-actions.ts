@@ -101,9 +101,13 @@ async function logEventRow(
     detail?: unknown;
     device_id?: string | null;
     platform?: string | null;
+    created_at?: string;
   },
+  receipt = false,
 ) {
-  await db.from("app_events").insert({ ...row, detail: (row.detail ?? null) as never });
+  const { error } = await db.from("app_events").insert({ ...row, detail: (row.detail ?? null) as never });
+  // A retry of the same report is already acknowledged, never inserted/countable twice.
+  if (receipt && error && !(error.code === "23505" && error.message.includes("app_events_mobile_report_once"))) throw error;
 }
 
 async function myProfile(db: Admin, userId: string) {
@@ -1271,8 +1275,9 @@ export const logEventAction = async ({
     kind: data.kind,
     device_id: data.deviceId,
     platform: data.platform,
-    detail: data.detail,
-  });
+    detail: { ...data.detail, ...(data.reportId ? { mrb_report_id: data.reportId } : {}) },
+    ...(data.occurredAt ? { created_at: data.occurredAt } : {}),
+  }, true);
   if (isTestBuildReport(data)) {
     // TestFlight/developer builds mark themselves once; the app can never remove a mark.
     await db.from("admin_activity_exclusions").upsert({ user_id: context.userId, device_id: data.deviceId }, { onConflict: "user_id", ignoreDuplicates: true });
