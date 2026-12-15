@@ -68,7 +68,9 @@ const checks = {
       ['MRB_AD_LOAD_DIAGNOSTICS', 'strukturerad annonsladdningsdiagnostik'],
       ['"adLoadDiagnostic"', 'annonsdiagnostikhändelse'],
       ['getAdapterResponses()', 'SDK-svarsinformation'],
-      [file.startsWith('banner') ? 'reportLoadFailure(adError);' : 'reportLoadFailure(error);', 'SDK-felkoppling'],
+      [file.startsWith('banner')
+        ? '                            super.onAdFailedToLoad(adError);\n                            return;\n                        }\n\n                        reportLoadFailure(adError);'
+        : 'reportLoadFailure(error);', 'SDK-felkoppling i felhanteraren'],
     ]]),
     ...['interstitial/AdInterstitialExecutor.java', 'rewarded/AdRewardExecutor.java'].map(file => ['android/src/main/java/com/getcapacitor/community/admob/' + file, [
       ['public void discardPrivacyCache()', 'cacherensning för helskärmsannons'],

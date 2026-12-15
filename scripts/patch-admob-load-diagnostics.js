@@ -42,7 +42,7 @@ function javaHelper(banner) {
     }
 `;
 }
-async function patch(path, transform, needles) {
+async function patch(path, transform, needles, always) {
   const file = resolve(root, path);
   let source = await readFile(file, 'utf8');
   if (!source.includes(mark)) {
@@ -52,8 +52,34 @@ async function patch(path, transform, needles) {
     };
     transform(replace);
   }
+  // Runs on every pass, so an install patched by an older script is repaired too.
+  if (always) source = always(source, path);
   for (const needle of [mark, ...needles]) if (!source.includes(needle)) throw new Error(`Incomplete ad load diagnostics: ${path}: ${needle}`);
   await writeFile(file, source);
+}
+const count = (source, text) => source.split(text).length - 1;
+/**
+ * Android banner hook. `final ViewGroup bannerParent = resolveViewGroup();`
+ * occurs three times in 8.2.1 (removeBanner, onAdFailedToLoad, hideBanner), so
+ * it cannot be the anchor: the first match is removeBanner, where `adError`
+ * does not exist. The call is anchored on the end of the stale-callback guard
+ * that only onAdFailedToLoad(LoadAdError adError) has, removed from anywhere
+ * else, and checked to sit inside that method exactly once.
+ */
+const bannerCall = '                        reportLoadFailure(adError);\n';
+const bannerGuardEnd = '                            super.onAdFailedToLoad(adError);\n                            return;\n                        }\n\n';
+const bannerSignature = 'public void onAdFailedToLoad(@NonNull LoadAdError adError) {';
+function placeBannerCall(source, path) {
+  source = source.split(bannerCall).join('');
+  if (count(source, bannerGuardEnd) !== 1) throw new Error(`Ad load diagnostics anchor missing or ambiguous: ${path}: onAdFailedToLoad guard`);
+  source = source.replace(bannerGuardEnd, bannerGuardEnd + bannerCall);
+  const start = source.indexOf(bannerSignature);
+  const at = source.indexOf(bannerCall);
+  const end = source.indexOf('@Override', start);
+  if (count(source, 'reportLoadFailure(adError);') !== 1 || start < 0 || at < start || (end >= 0 && at > end)) {
+    throw new Error(`Ad load diagnostics outside onAdFailedToLoad: ${path}`);
+  }
+  return source;
 }
 if (!platform || platform === 'ios') {
   const base = 'ios/Sources/AdMobPlugin/';
@@ -71,9 +97,7 @@ if (!platform || platform === 'android') {
   const base = 'android/src/main/java/com/getcapacitor/community/admob/';
   await patch(base + 'banner/BannerExecutor.java', replace => {
     replace('    private ViewGroup mViewGroup;', '    private ViewGroup mViewGroup;\n' + javaHelper(true));
-    replace('                        final ViewGroup bannerParent = resolveViewGroup();',
-      '                        reportLoadFailure(adError);\n                        final ViewGroup bannerParent = resolveViewGroup();');
-  }, ['reportLoadFailure(adError);', 'getAdapterResponses()', '"adapter_count"']);
+  }, [bannerGuardEnd + bannerCall, 'getAdapterResponses()', '"adapter_count"'], placeBannerCall);
   await patch(base + 'interstitial/AdInterstitialExecutor.java', replace => {
     replace('    public void showInterstitial(', javaHelper(false) + '\n    public void showInterstitial(');
     replace('                            delegate.onAdFailedToLoad(error);',
