@@ -17,6 +17,7 @@ import { playDiceLandHaptic, playLightHaptic, playSuccessHaptic, playTurnHaptic 
 import { pieceCenter } from "@/lib/ludo/board";
 import { AppOpenGameGate } from "@/components/AppOpenGameGate";
 import { usePostMatchExit } from "@/lib/ads/usePostMatchExit";
+import { prepareWinningRollAd } from "@/lib/ads/winning-roll";
 import { reportLocalGame } from "@/lib/online/report";
 import { eventKey, localGiveUp, piecesInGoal } from "@/lib/ludo/local-result";
 import { activeGameId, clearGame, loadGame, loadSettings, loadStats, saveGame, saveStats } from "@/lib/ludo/storage";
@@ -95,6 +96,7 @@ function PlayPage() {
     // Like Yatzy: only the player's own actions vibrate, never the computer's.
     const human = !state.players[state.current].isBot;
     const value = rollDie();
+    prepareWinningRollAd(applyRoll(state, value));
     setFace(value as DiceValue);
     setRolling(true);
     if (human) void playLightHaptic();

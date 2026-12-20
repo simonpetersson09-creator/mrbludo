@@ -56,6 +56,7 @@ import {
 import { errorMessage, useTranslation } from "@/lib/i18n";
 import { AppOpenGameGate } from "@/components/AppOpenGameGate";
 import { usePostMatchExit } from "@/lib/ads/usePostMatchExit";
+import { prepareWinningRollAd } from "@/lib/ads/winning-roll";
 import { recordOnlineCaptures, recordOnlineFinish } from "@/lib/ludo/storage";
 
 export const Route = createFileRoute("/_authenticated/online/$matchId")({
@@ -240,6 +241,12 @@ function OnlineMatchPage() {
   }, [matchId, load]);
 
   const state = (match?.state ?? null) as GameState | null;
+  // Every seated client can prepare inventory for the server's winning roll;
+  // spectators must never request an after-match ad.
+  useEffect(() => {
+    if (state && userId && state.players.some(p => p.id === userId && !p.forfeited))
+      prepareWinningRollAd(state);
+  }, [state, userId]);
   // The die keeps the colour of the player who just moved until their piece has finished walking.
   const dieColor = useDieColor(
     state ? (COLOR_VAR[state.players[state.current]?.color ?? 0] ?? "") : "",
