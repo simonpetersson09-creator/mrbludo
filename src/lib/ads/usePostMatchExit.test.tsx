@@ -64,7 +64,7 @@ describe('ad before the match result', () => {
     expect(result.current.resultReady).toBe(true);
   });
 
-  it('forfeit result is immediate and never requests an ad', async () => {
+  it('an ineligible viewer never requests an ad', async () => {
     const home = vi.fn();
     const { result } = renderHook(() => usePostMatchExit('forfeit', false, home));
     expect(result.current.resultReady).toBe(true);
@@ -72,6 +72,46 @@ describe('ad before the match result', () => {
     expect(ads.preload).not.toHaveBeenCalled();
     expect(ads.show).not.toHaveBeenCalled();
     expect(home).toHaveBeenCalledOnce();
+  });
+
+  it.each(['local', 'online-private', 'online-quick-takeover', 'online-late'])('%s: give-up gets an ad before the result and no second ad at exit', async mode => {
+    let close: (value: string) => void = () => {};
+    ads.show.mockReturnValue(new Promise(resolve => { close = resolve; }));
+    const home = vi.fn();
+    const { result, rerender } = renderHook(({ ended }) =>
+      usePostMatchExit(`forfeit:${mode}`, false, home, ended, true),
+    { initialProps: { ended: false } });
+    await flush();
+    expect(ads.preload).not.toHaveBeenCalled();
+    rerender({ ended: true });
+    await flush();
+    expect(ads.show).toHaveBeenCalledOnce();
+    expect(result.current.resultReady).toBe(false);
+    await act(async () => { close('shown'); });
+    expect(result.current.resultReady).toBe(true);
+    await act(async () => { await result.current.leave(); });
+    expect(home).toHaveBeenCalledOnce();
+    expect(ads.show).toHaveBeenCalledOnce();
+    expect(analytics.trackEvent).toHaveBeenCalledWith('post_match_exit', expect.objectContaining({ completed: false }));
+  });
+
+  it('give-up waits at most two seconds and never presents a late ad', async () => {
+    let loaded: (value: boolean) => void = () => {};
+    ads.preload.mockReturnValue(new Promise(resolve => { loaded = resolve; }));
+    const { result } = renderHook(() => usePostMatchExit('forfeit:timeout', false, vi.fn(), true, true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+    expect(result.current.resultReady).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.resultReady).toBe(true);
+    await act(async () => { loaded(true); });
+    expect(ads.show).not.toHaveBeenCalled();
+  });
+
+  it('online spectator gets no ad even when the match has ended', async () => {
+    const { result } = renderHook(() => usePostMatchExit('spectator:finished', false, vi.fn(), true, false));
+    await flush();
+    expect(result.current.resultReady).toBe(true);
+    expect(ads.preload).not.toHaveBeenCalled();
   });
 
   it('does not request an ad until the online match is finished', async () => {

@@ -28,7 +28,7 @@ async function presentBeforeResult(matchKey: string, active: () => boolean): Pro
   }
 }
 
-export function usePostMatchExit(matchKey: string, completed: boolean, onHome: () => void, finished = true) {
+export function usePostMatchExit(matchKey: string, completed: boolean, onHome: () => void, finished = true, adEligible = completed) {
   const busy = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const [readyKey, setReadyKey] = useState<string | null>(null);
@@ -39,7 +39,7 @@ export function usePostMatchExit(matchKey: string, completed: boolean, onHome: (
   }, [matchKey]);
 
   useEffect(() => {
-    if (!finished || !completed) return;
+    if (!finished || !adEligible) return;
     let attempt = attempts.get(matchKey);
     if (!attempt) {
       const entry = { promise: Promise.resolve(), viewers: 0 };
@@ -51,7 +51,7 @@ export function usePostMatchExit(matchKey: string, completed: boolean, onHome: (
     let mounted = true;
     void attempt.promise.then(() => { if (mounted) setReadyKey(matchKey); });
     return () => { mounted = false; attempt.viewers--; };
-  }, [completed, finished, matchKey]);
+  }, [adEligible, finished, matchKey]);
 
   const leave = useCallback(async (onContinue?: () => void) => {
     const action = onContinue ? 'replay' : 'home';
@@ -64,5 +64,5 @@ export function usePostMatchExit(matchKey: string, completed: boolean, onHome: (
     (onContinue ?? onHome)();
   }, [completed, matchKey, onHome]);
 
-  return { leaving, leave, resultReady: !completed || readyKey === matchKey };
+  return { leaving, leave, resultReady: !adEligible || readyKey === matchKey };
 }

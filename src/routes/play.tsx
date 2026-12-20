@@ -252,9 +252,9 @@ function PlayPage() {
 function ResultOverlay({ matchKey, state, onAgain, onHome }: { matchKey: string; state: GameState; onAgain: () => void; onHome: () => void }) {
   const { t } = useTranslation();
   const ranking = state.ranking ?? state.players.map((_, i) => i);
-  // Show the ad before revealing the result, only for a fully played game.
+  // Ads also follow give-ups; reporting and completed-match statistics remain separate.
   const completed = !state.players.some((p) => p.forfeited);
-  const { leaving, leave, resultReady } = usePostMatchExit(matchKey, completed, onHome);
+  const { leaving, leave, resultReady } = usePostMatchExit(matchKey, completed, onHome, true, true);
   if (!resultReady) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">

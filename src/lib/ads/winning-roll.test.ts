@@ -35,11 +35,11 @@ describe('prepare the post-match ad on the final winning roll', () => {
     prepareWinningRollAd(applyRoll(earlier, 4));
     expect(ads.preloadInterstitial).not.toHaveBeenCalled();
   });
-  it('does not load after any forfeit', () => {
+  it('still prepares a remaining player\'s winning roll after another player gives up', () => {
     const state = game(); state.players[1].forfeited = true;
-    expect(isWinningRoll(applyRoll(state, 4))).toBe(false);
+    expect(isWinningRoll(applyRoll(state, 4))).toBe(true);
     prepareWinningRollAd(applyRoll(state, 4));
-    expect(ads.preloadInterstitial).not.toHaveBeenCalled();
+    expect(ads.preloadInterstitial).toHaveBeenCalledOnce();
   });
   it('does not load on a discarded third six or a Fia bounce short of goal', () => {
     const state = game(); state.pieces[0][3] = goalOf() - 6; state.sixesInRow = 2;

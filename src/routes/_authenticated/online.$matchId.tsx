@@ -119,6 +119,7 @@ function OnlineMatchPage() {
   const [pending, setPending] = useState(false);
   const [offline, setOffline] = useState(false);
   const [confirmForfeit, setConfirmForfeit] = useState(false);
+  const [gaveUpMatch, setGaveUpMatch] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const animatedVersion = useRef(-1);
   const rollStart = useRef(0);
@@ -244,8 +245,12 @@ function OnlineMatchPage() {
   const finished = state?.phase === "finished";
   const completed = !!state && finished && !state.players.some(p => p.forfeited)
     && state.players.some(p => p.id === userId);
+  // An early quick-play exit replaces the player's ID with a bot. Keep the
+  // server-confirmed exit locally so this player still gets one ad, never spectators.
+  const gaveUp = gaveUpMatch === matchId || !!state?.players.some(p => p.id === userId && p.forfeited);
+  const adEligible = !!state && (gaveUp || state.players.some(p => p.id === userId));
   const { leaving, leave, resultReady } = usePostMatchExit(
-    `online:${matchId}`, completed, () => navigate({ to: "/" }), finished,
+    `online:${matchId}`, completed, () => navigate({ to: "/" }), finished || gaveUp, adEligible,
   );
   // Every seated client can prepare inventory for the server's winning roll;
   // spectators must never request an after-match ad.
@@ -559,6 +564,7 @@ function OnlineMatchPage() {
             <AlertDialogAction
               onClick={() =>
                 leaveMatch({ data: { matchId } })
+                  .then(() => { setGaveUpMatch(matchId); })
                   .then(load)
                   .catch((e) => toast.error(errorMessage(e, t)))
               }

@@ -3,7 +3,7 @@ import { preloadInterstitial } from './admob';
 
 /** Presentation only: the actual roll permits the last remaining piece to reach goal. */
 export function isWinningRoll(state: GameState): boolean {
-  if (state.phase !== 'move' || state.dice == null || state.players.some(p => p.forfeited)) return false;
+  if (state.phase !== 'move' || state.dice == null) return false;
   const variant = variantOf(state);
   const goal = goalOf(variant);
   const pieces = state.pieces[state.current];
