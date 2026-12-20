@@ -618,12 +618,12 @@ export async function showOptionalInterstitial(): Promise<ShowAdResult> {
   return showInterstitial('optional');
 }
 
-/** Result exit only: skip unprepared ads rather than delaying navigation. No XP. */
-export async function showPostMatchInterstitial(context?: { matchKey: string; action: 'home' | 'replay' }): Promise<ShowAdResult> {
+/** The result gate owns the bounded load wait; this only presents prepared ads. No XP. */
+export async function showPostMatchInterstitial(context?: { matchKey: string; action: 'home' | 'replay' | 'result' }): Promise<ShowAdResult> {
   return showInterstitial('postMatch', context);
 }
 
-async function showInterstitial(kind: 'optional' | 'postMatch', context?: { matchKey: string; action: 'home' | 'replay' }): Promise<ShowAdResult> {
+async function showInterstitial(kind: 'optional' | 'postMatch', context?: { matchKey: string; action: 'home' | 'replay' | 'result' }): Promise<ShowAdResult> {
   const generation = adGeneration;
   const startedAt = Date.now();
   const details = { ...context, loadId: interstitialLoadId, cacheAgeMs: preparedAt ? Date.now() - preparedAt : null };

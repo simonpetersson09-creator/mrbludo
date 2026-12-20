@@ -241,6 +241,12 @@ function OnlineMatchPage() {
   }, [matchId, load]);
 
   const state = (match?.state ?? null) as GameState | null;
+  const finished = state?.phase === "finished";
+  const completed = !!state && finished && !state.players.some(p => p.forfeited)
+    && state.players.some(p => p.id === userId);
+  const { leaving, leave, resultReady } = usePostMatchExit(
+    `online:${matchId}`, completed, () => navigate({ to: "/" }), finished,
+  );
   // Every seated client can prepare inventory for the server's winning roll;
   // spectators must never request an after-match ad.
   useEffect(() => {
@@ -600,7 +606,7 @@ function OnlineMatchPage() {
         </div>
       )}
 
-      {state.phase === "finished" && (
+      {state.phase === "finished" && resultReady && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-[360px] rounded-2xl border bg-card p-5 text-center shadow-2xl">
             <p className="text-4xl">🏆</p>
@@ -639,10 +645,9 @@ function OnlineMatchPage() {
             <p className="mt-2 text-xs text-muted-foreground">{t("countsOnLeaderboard")}</p>
             <div className="home-stack mt-4">
               <OnlineResultButtons
-                matchId={match.id}
-                completed={!state.players.some((p) => p.forfeited)}
-                onAgain={() => navigate({ to: "/online" })}
-                onHome={() => navigate({ to: "/" })}
+                leaving={leaving}
+                onAgain={() => void leave(() => navigate({ to: "/online" }))}
+                onHome={() => void leave()}
               />
             </div>
           </div>
@@ -652,33 +657,30 @@ function OnlineMatchPage() {
   );
 }
 
-/** Result exits run Yatzy's post-match interstitial only for fully played matches (no forfeits). */
+/** The ad has already finished before these result controls become visible. */
 function OnlineResultButtons({
-  matchId,
-  completed,
+  leaving,
   onAgain,
   onHome,
 }: {
-  matchId: string;
-  completed: boolean;
+  leaving: boolean;
   onAgain: () => void;
   onHome: () => void;
 }) {
   const { t } = useTranslation();
-  const { leaving, leave } = usePostMatchExit(`online:${matchId}`, completed, onHome);
   return (
     <>
       <button
         className="home-action home-action-gold"
         disabled={leaving}
-        onClick={() => void leave(onAgain)}
+        onClick={onAgain}
       >
         {t("playAgain")}
       </button>
       <button
         className="home-action home-action-ghost"
         disabled={leaving}
-        onClick={() => void leave()}
+        onClick={onHome}
       >
         {t("home")}
       </button>

@@ -2,12 +2,36 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { preloadInterstitial, showPostMatchInterstitial } from '@/lib/ads/admob';
 import { trackEvent } from '@/lib/ads/analytics';
 
-// A result can be revisited without presenting another ad for the same match.
-const attemptedMatches = new Set<string>();
+// Share one attempt across re-renders, StrictMode and revisiting the result.
+const attempts = new Map<string, { promise: Promise<void>; viewers: number }>();
+export const RESULT_LOAD_WAIT_MS = 2000;
 
-export function usePostMatchExit(matchKey: string, completed: boolean, onHome: () => void) {
+async function presentBeforeResult(matchKey: string, active: () => boolean): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const ready = await Promise.race([
+      preloadInterstitial().catch(() => false),
+      new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), RESULT_LOAD_WAIT_MS); }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    if (!active()) return;
+    if (!ready) {
+      trackEvent('post_match_result', { matchKey, result: 'unavailable' });
+      return;
+    }
+    const result = await showPostMatchInterstitial({ matchKey, action: 'result' });
+    trackEvent('post_match_result', { matchKey, result });
+  } catch {
+    trackEvent('post_match_result', { matchKey, result: 'failed' });
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export function usePostMatchExit(matchKey: string, completed: boolean, onHome: () => void, finished = true) {
   const busy = useRef(false);
   const [leaving, setLeaving] = useState(false);
+  const [readyKey, setReadyKey] = useState<string | null>(null);
 
   useEffect(() => {
     busy.current = false;
@@ -15,8 +39,19 @@ export function usePostMatchExit(matchKey: string, completed: boolean, onHome: (
   }, [matchKey]);
 
   useEffect(() => {
-    if (completed && !attemptedMatches.has(matchKey)) void preloadInterstitial();
-  }, [completed, matchKey]);
+    if (!finished || !completed) return;
+    let attempt = attempts.get(matchKey);
+    if (!attempt) {
+      const entry = { promise: Promise.resolve(), viewers: 0 };
+      attempt = entry;
+      attempts.set(matchKey, entry);
+      entry.promise = presentBeforeResult(matchKey, () => entry.viewers > 0);
+    }
+    attempt.viewers++;
+    let mounted = true;
+    void attempt.promise.then(() => { if (mounted) setReadyKey(matchKey); });
+    return () => { mounted = false; attempt.viewers--; };
+  }, [completed, finished, matchKey]);
 
   const leave = useCallback(async (onContinue?: () => void) => {
     const action = onContinue ? 'replay' : 'home';
@@ -25,15 +60,9 @@ export function usePostMatchExit(matchKey: string, completed: boolean, onHome: (
     busy.current = true;
     setLeaving(true);
     log('clicked');
-    try {
-      if (completed && !attemptedMatches.has(matchKey)) {
-        attemptedMatches.add(matchKey);
-        const result = await showPostMatchInterstitial({ matchKey, action });
-        log(result);
-      } else log(completed ? 'already_attempted' : 'unfinished');
-    } catch { log('failed'); /* An ad failure must never prevent continuing. */ }
-    finally { log('continued'); (onContinue ?? onHome)(); }
+    log('continued');
+    (onContinue ?? onHome)();
   }, [completed, matchKey, onHome]);
 
-  return { leaving, leave };
+  return { leaving, leave, resultReady: !completed || readyKey === matchKey };
 }

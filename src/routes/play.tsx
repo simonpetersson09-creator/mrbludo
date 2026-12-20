@@ -244,18 +244,18 @@ function PlayPage() {
         </div>
       )}
 
-      {state.phase === "finished" && <ResultOverlay state={state} onAgain={() => navigate({ to: "/setup" })} onHome={() => navigate({ to: "/" })} />}
+      {state.phase === "finished" && <ResultOverlay matchKey={`local:${gameId.current}`} state={state} onAgain={() => navigate({ to: "/setup" })} onHome={() => navigate({ to: "/" })} />}
     </main>
   );
 }
 
-function ResultOverlay({ state, onAgain, onHome }: { state: GameState; onAgain: () => void; onHome: () => void }) {
+function ResultOverlay({ matchKey, state, onAgain, onHome }: { matchKey: string; state: GameState; onAgain: () => void; onHome: () => void }) {
   const { t } = useTranslation();
   const ranking = state.ranking ?? state.players.map((_, i) => i);
-  // Post-match interstitial (Yatzy rules): only for a fully played game, never after a forfeit.
-  const [matchKey] = useState(() => `local:${Date.now()}`);
+  // Show the ad before revealing the result, only for a fully played game.
   const completed = !state.players.some((p) => p.forfeited);
-  const { leaving, leave } = usePostMatchExit(matchKey, completed, onHome);
+  const { leaving, leave, resultReady } = usePostMatchExit(matchKey, completed, onHome);
+  if (!resultReady) return null;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
       <div className="w-full max-w-[360px] rounded-2xl border bg-card p-5 text-center shadow-2xl">

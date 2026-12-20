@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const ads = vi.hoisted(() => ({ preload: vi.fn(async () => true), show: vi.fn(async () => 'shown') }));
@@ -6,98 +7,121 @@ vi.mock('@/lib/ads/analytics', () => analytics);
 vi.mock('./admob', () => ({ preloadInterstitial: ads.preload, showPostMatchInterstitial: ads.show }));
 import { usePostMatchExit } from './usePostMatchExit';
 
-describe('completed-match home exit', () => {
-  beforeEach(() => { analytics.trackEvent.mockClear(); ads.preload.mockClear(); ads.show.mockReset(); ads.show.mockResolvedValue('shown'); });
-  afterEach(cleanup);
+const flush = async () => { await act(async () => { await Promise.resolve(); }); };
 
-  it.each(['local', 'online'])('%s: waits for the ad to close before going home, only once', async (mode) => {
+describe('ad before the match result', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    analytics.trackEvent.mockClear();
+    ads.preload.mockReset(); ads.preload.mockResolvedValue(true);
+    ads.show.mockReset(); ads.show.mockResolvedValue('shown');
+  });
+  afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+  it.each(['local', 'online'])('%s: automatically shows before revealing the result, not again on either exit', async mode => {
     let close: (value: string) => void = () => {};
     ads.show.mockReturnValue(new Promise(resolve => { close = resolve; }));
-    const home = vi.fn();
-    const { result } = renderHook(() => usePostMatchExit(`${mode}:finished`, true, home));
-    expect(ads.preload).toHaveBeenCalledOnce();
-    expect(ads.show).not.toHaveBeenCalled();
-    let exit: Promise<void> = Promise.resolve();
-    act(() => { exit = result.current.leave(); });
-    await act(async () => { await result.current.leave(); });
-    expect(ads.show).toHaveBeenCalledOnce();
+    const home = vi.fn(); const replay = vi.fn();
+    const { result, unmount } = renderHook(() => usePostMatchExit(`${mode}:auto`, true, home));
+    expect(result.current.resultReady).toBe(false);
+    await flush();
+    expect(ads.show).toHaveBeenCalledWith({ matchKey: `${mode}:auto`, action: 'result' });
+    expect(result.current.resultReady).toBe(false);
     expect(home).not.toHaveBeenCalled();
-    await act(async () => { close('shown'); await exit; });
-    expect(home).toHaveBeenCalledOnce();
-    const revisit = renderHook(() => usePostMatchExit(`${mode}:finished`, true, home));
+    await act(async () => { close('shown'); });
+    expect(result.current.resultReady).toBe(true);
+    await act(async () => { await result.current.leave(replay); });
+    expect(replay).toHaveBeenCalledOnce();
+    unmount();
+    const revisit = renderHook(() => usePostMatchExit(`${mode}:auto`, true, home));
+    await flush();
+    expect(revisit.result.current.resultReady).toBe(true);
     await act(async () => { await revisit.result.current.leave(); });
+    expect(home).toHaveBeenCalledOnce();
     expect(ads.show).toHaveBeenCalledOnce();
+    expect(ads.preload).toHaveBeenCalledOnce();
   });
 
-  it('forfeit/unfinished result goes home without preloading or showing', async () => {
+  it('waits for loading up to exactly two seconds and never shows a late ad', async () => {
+    let loaded: (value: boolean) => void = () => {};
+    ads.preload.mockReturnValue(new Promise(resolve => { loaded = resolve; }));
+    const { result } = renderHook(() => usePostMatchExit('load:timeout', true, vi.fn()));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+    expect(result.current.resultReady).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.resultReady).toBe(true);
+    expect(ads.show).not.toHaveBeenCalled();
+    await act(async () => { loaded(true); });
+    expect(ads.show).not.toHaveBeenCalled();
+  });
+
+  it('shows if loading finishes within the two-second window', async () => {
+    let loaded: (value: boolean) => void = () => {};
+    ads.preload.mockReturnValue(new Promise(resolve => { loaded = resolve; }));
+    const { result } = renderHook(() => usePostMatchExit('load:within', true, vi.fn()));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); loaded(true); });
+    expect(ads.show).toHaveBeenCalledOnce();
+    expect(result.current.resultReady).toBe(true);
+  });
+
+  it('forfeit result is immediate and never requests an ad', async () => {
     const home = vi.fn();
     const { result } = renderHook(() => usePostMatchExit('forfeit', false, home));
+    expect(result.current.resultReady).toBe(true);
     await act(async () => { await result.current.leave(); });
     expect(ads.preload).not.toHaveBeenCalled();
     expect(ads.show).not.toHaveBeenCalled();
     expect(home).toHaveBeenCalledOnce();
   });
 
-  it.each(['unavailable', 'failed', 'busy'])('%s ad never prevents returning home', async (status) => {
-    ads.show.mockResolvedValue(status);
-    const home = vi.fn();
-    const { result } = renderHook(() => usePostMatchExit(status, true, home));
-    await act(async () => { await result.current.leave(); });
-    expect(home).toHaveBeenCalledOnce();
-  });
-
-  it('replay waits for dismissal and blocks both replay and home double taps', async () => {
-    let close: (value: string) => void = () => {};
-    ads.show.mockReturnValue(new Promise(resolve => { close = resolve; }));
-    const home = vi.fn();
-    const replay = vi.fn();
-    const { result } = renderHook(() => usePostMatchExit('replay:wait', true, home));
-    let pending = Promise.resolve();
-    act(() => { pending = result.current.leave(replay); });
-    await act(async () => {
-      await result.current.leave(replay);
-      await result.current.leave();
-    });
+  it('does not request an ad until the online match is finished', async () => {
+    const { result, rerender } = renderHook(({ finished }) => usePostMatchExit('online:waiting', true, vi.fn(), finished), { initialProps: { finished: false } });
+    await flush();
+    expect(ads.preload).not.toHaveBeenCalled();
+    rerender({ finished: true }); await flush();
     expect(ads.show).toHaveBeenCalledOnce();
-    expect(replay).not.toHaveBeenCalled();
-    expect(home).not.toHaveBeenCalled();
-    expect(ads.show).toHaveBeenCalledWith({ matchKey: 'replay:wait', action: 'replay' });
-    expect(analytics.trackEvent).toHaveBeenCalledWith('post_match_exit', { matchKey: 'replay:wait', action: 'replay', completed: true, result: 'clicked' });
-    expect(analytics.trackEvent).toHaveBeenCalledWith('post_match_exit', { matchKey: 'replay:wait', action: 'home', completed: true, result: 'duplicate_tap' });
-    expect(result.current.leaving).toBe(true);
-    await act(async () => { close('shown'); await pending; });
-    expect(replay).toHaveBeenCalledOnce();
-    expect(home).not.toHaveBeenCalled();
-    await act(async () => { await result.current.leave(replay); });
-    expect(replay).toHaveBeenCalledOnce();
+    expect(result.current.resultReady).toBe(true);
   });
 
-  it('each replayed match can show its own ad and subsequently return home', async () => {
-    const home = vi.fn();
-    const replay = vi.fn();
-    const { result, rerender } = renderHook(({ key, completed }) => usePostMatchExit(key, completed, home), {
-      initialProps: { key: 'replay:first', completed: true },
-    });
-    await act(async () => { await result.current.leave(replay); });
-    rerender({ key: 'replay:second', completed: false });
-    expect(result.current.leaving).toBe(false);
-    rerender({ key: 'replay:second', completed: true });
-    await act(async () => { await result.current.leave(replay); });
-    rerender({ key: 'replay:third', completed: true });
-    await act(async () => { await result.current.leave(); });
-    expect(ads.show).toHaveBeenCalledTimes(3);
-    expect(replay).toHaveBeenCalledTimes(2);
-    expect(home).toHaveBeenCalledOnce();
+  it('does not show after leaving the screen while loading', async () => {
+    let loaded: (value: boolean) => void = () => {};
+    ads.preload.mockReturnValue(new Promise(resolve => { loaded = resolve; }));
+    const { unmount } = renderHook(() => usePostMatchExit('unmount:loading', true, vi.fn()));
+    unmount(); await act(async () => { loaded(true); });
+    expect(ads.show).not.toHaveBeenCalled();
   });
 
-  it.each(['unavailable', 'failed', 'busy', 'throws'])('%s ad does not prevent replay', async (status) => {
+  it('shares a single attempt under StrictMode and simultaneous mounts', async () => {
+    const first = renderHook(() => usePostMatchExit('strict:shared', true, vi.fn()), { wrapper: StrictMode });
+    const second = renderHook(() => usePostMatchExit('strict:shared', true, vi.fn()));
+    await flush();
+    expect(ads.preload).toHaveBeenCalledOnce();
+    expect(ads.show).toHaveBeenCalledOnce();
+    expect(first.result.current.resultReady).toBe(true);
+    expect(second.result.current.resultReady).toBe(true);
+  });
+
+  it.each(['unavailable', 'failed', 'busy', 'throws'])('%s show always reveals the result', async status => {
     if (status === 'throws') ads.show.mockRejectedValue(new Error('SDK failure'));
     else ads.show.mockResolvedValue(status);
-    const replay = vi.fn();
-    const home = vi.fn();
-    const { result } = renderHook(() => usePostMatchExit(`replay:${status}`, true, home));
-    await act(async () => { await result.current.leave(replay); });
-    expect(replay).toHaveBeenCalledOnce();
-    expect(home).not.toHaveBeenCalled();
+    const { result } = renderHook(() => usePostMatchExit(`show:${status}`, true, vi.fn()));
+    await flush(); expect(result.current.resultReady).toBe(true);
+  });
+
+  it.each(['unavailable', 'throws'])('%s load reveals the result without a show request', async status => {
+    if (status === 'throws') ads.preload.mockRejectedValue(new Error('load failed'));
+    else ads.preload.mockResolvedValue(false);
+    const { result } = renderHook(() => usePostMatchExit(`load:${status}`, true, vi.fn()));
+    await flush(); expect(result.current.resultReady).toBe(true);
+    expect(ads.show).not.toHaveBeenCalled();
+  });
+
+  it('a replayed match gets its own attempt without flashing the old result', async () => {
+    const { result, rerender } = renderHook(({ key }) => usePostMatchExit(key, true, vi.fn()), { initialProps: { key: 'replay:first' } });
+    await flush(); expect(result.current.resultReady).toBe(true);
+    rerender({ key: 'replay:second' });
+    expect(result.current.resultReady).toBe(false);
+    await flush(); expect(result.current.resultReady).toBe(true);
+    expect(ads.show).toHaveBeenCalledTimes(2);
   });
 });
