@@ -20,3 +20,14 @@ CREATE PUBLICATION supabase_realtime;
 -- Login role for the local PostgREST, which switches to anon/authenticated/service_role per request token.
 CREATE ROLE authenticator LOGIN NOINHERIT;
 GRANT anon, authenticated, service_role TO authenticator;
+
+-- Stand-in for the hosted scheduler: just enough to see which job was switched on or off, and how often.
+CREATE SCHEMA cron;
+CREATE TABLE cron.job (jobid bigint PRIMARY KEY, jobname text NOT NULL, active boolean NOT NULL DEFAULT true, writes integer NOT NULL DEFAULT 0);
+INSERT INTO cron.job (jobid, jobname) VALUES (1, 'ludo-stale-match-cleanup'), (2, 'ludo-maintenance-every-minute');
+CREATE FUNCTION cron.alter_job(job_id bigint, schedule text DEFAULT NULL, command text DEFAULT NULL, database text DEFAULT NULL, username text DEFAULT NULL, active boolean DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE cron.job SET active = coalesce(alter_job.active, cron.job.active), writes = writes + 1 WHERE jobid = job_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'could not find valid entry for job %', job_id; END IF;
+END $$;

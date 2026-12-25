@@ -727,7 +727,11 @@ export async function tickMatch(db: Admin, m: MatchRow, now = Date.now()): Promi
   }
 }
 
-/** Scheduled job: close dead matches, then advance idle turns in every running quick match. */
+/**
+ * Scheduled job: close dead matches, then advance idle turns in every running quick match.
+ * The minute schedule is on only while there is work: a starting quick match switches it on in the
+ * database, and each run ends by switching it off again when nothing is left (`maintenance_settle`).
+ */
 export async function runMaintenance() {
   const db = await admin();
   const { data: cleaned } = await db.rpc("cleanup_stale_matches");
@@ -743,7 +747,10 @@ export async function runMaintenance() {
   for (const m of rows ?? []) if (await tickMatch(db, m)) advanced++;
   const reminded = await sendTurnReminders(db).catch(() => 0);
   const weekly = await sendWeeklyReminders(db).catch(() => 0);
-  return { cleaned, advanced, reminded, weekly };
+  // Last, so a match the turn clock just finished no longer counts as work. Paused push means no reminder is work.
+  const { PUSH_PAUSED } = await import("@/lib/push/policy");
+  const { data: pending } = await db.rpc("maintenance_settle", { _reminders: !PUSH_PAUSED });
+  return { cleaned, advanced, reminded, weekly, pending: pending !== false };
 }
 
 /** Paused friend matches: the player whose turn it is hears about it after 30 min, at most every 6 h. */
@@ -775,8 +782,10 @@ async function sendTurnReminders(db: Admin, now = Date.now()) {
 
 /** Once a week, at the weekday and hour the player was last active, unless they turned it off or played recently. */
 async function sendWeeklyReminders(db: Admin, now = Date.now()) {
-  if (new Date(now).getUTCMinutes() > 5) return 0;
-  const { pushKey } = await import("@/lib/push/policy");
+  // No minute window: the job may first be switched on by the hourly check, and each player is still
+  // reminded at most once (weekly_reminder_targets skips anyone reminded in the last 6 days).
+  const { pushKey, PUSH_PAUSED } = await import("@/lib/push/policy");
+  if (PUSH_PAUSED) return 0;
   const { data } = await db.rpc("weekly_reminder_targets", { _limit: 300 });
   const ids = ((data ?? []) as { user_id: string }[]).map((r) => r.user_id);
   for (const uid of ids)

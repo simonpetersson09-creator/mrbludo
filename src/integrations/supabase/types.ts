@@ -89,6 +89,28 @@ export type Database = {
         }
         Relationships: []
       }
+      maintenance_schedule: {
+        Row: {
+          active: boolean
+          id: number
+          job_id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          id: number
+          job_id: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          id?: number
+          job_id?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       match_invites: {
         Row: {
           created_at: string
@@ -462,6 +484,14 @@ export type Database = {
         Args: { _match: string; _user: string }
         Returns: boolean
       }
+      maintenance_settle: {
+        Args: { _force?: boolean; _reminders?: boolean }
+        Returns: boolean
+      }
+      maintenance_work_pending: {
+        Args: { _reminders?: boolean }
+        Returns: boolean
+      }
       rate_hit: {
         Args: { _key: string; _max: number; _window_seconds: number }
         Returns: boolean
@@ -471,6 +501,10 @@ export type Database = {
         Returns: number
       }
       scrub_player: { Args: { _uid: string }; Returns: undefined }
+      set_minute_maintenance: {
+        Args: { _active: boolean; _force?: boolean }
+        Returns: boolean
+      }
       start_match: {
         Args: {
           _id: string

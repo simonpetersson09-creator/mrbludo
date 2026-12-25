@@ -162,6 +162,13 @@
       "when": 1797330272590,
       "tag": "0022_deduplicate_app_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798202927940,
+      "tag": "0023_minute_maintenance_on_demand",
+      "breakpoints": true
     }
   ]
 }

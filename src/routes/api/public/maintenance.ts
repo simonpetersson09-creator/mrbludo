@@ -2,7 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { authenticateCronRequest } from "@/integrations/supabase/cron-auth";
 
 /**
- * Scheduled every minute: closes dead matches and plays idle turns by the normal server rules.
+ * Scheduled every minute, but only while there is work (a running quick match or a reminder to send):
+ * closes dead matches and plays idle turns by the normal server rules, then switches itself off when idle.
  * Only the managed scheduler may call it: its bearer secret is checked before anything runs.
  */
 export const Route = createFileRoute("/api/public/maintenance")({ server: { handlers: {
@@ -12,7 +13,7 @@ export const Route = createFileRoute("/api/public/maintenance")({ server: { hand
     const { runMaintenance } = await import("@/lib/online/online-actions");
     try {
       const r = await runMaintenance();
-      return Response.json({ ok: true, advanced: r.advanced, cleaned: r.cleaned }, { headers: { "Cache-Control": "no-store" } });
+      return Response.json({ ok: true, advanced: r.advanced, cleaned: r.cleaned, pending: r.pending }, { headers: { "Cache-Control": "no-store" } });
     } catch {
       return Response.json({ ok: false }, { status: 500 });
     }
